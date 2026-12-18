@@ -42,7 +42,7 @@ Préviens Eldad dans ta pull request : chacun devra ajouter `JWT_SECRET` dans so
 |---|---|
 | `GET /formations`, `GET /offres/**` | connecté |
 | `POST`, `PUT`, `PATCH`, `DELETE` sur `/formations/**` et `/offres/**` | ADMIN |
-| `/participants/**`, `/statistiques`, `/parcours/**` (vérification des attestations) | ADMIN |
+| `/participants/**`, `/statistiques`, `/periodes/**` (vérification des formations déclarées) | ADMIN, sauf `GET /periodes/{id}/attestation` : ADMIN ou propriétaire (contrôlé dans le service) |
 | `/moi/**` (parcours, notifications, favoris, candidatures) | PARTICIPANT |
 | `/auth/deconnexion` | connecté |
 
