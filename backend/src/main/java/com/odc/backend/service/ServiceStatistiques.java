@@ -35,7 +35,7 @@ public class ServiceStatistiques {
         return new StatistiquesReponse(
                 Instant.now(),
                 offres(),
-                comptesGlobaux(parFormation),
+                comptesGlobaux(),
                 parFormation,
                 consultations());
     }
@@ -58,7 +58,8 @@ public class ServiceStatistiques {
         for (Object[] ligne : depotStatistiques.compterParticipantsParFormationEtStatut()) {
             Long formationId = (Long) ligne[0];
             intitules.put(formationId, (String) ligne[1]);
-            Map<StatutCompte, Long> parStatut = nombres.computeIfAbsent(formationId, id -> new EnumMap<>(StatutCompte.class));
+            Map<StatutCompte, Long> parStatut = nombres.computeIfAbsent(formationId,
+                    id -> new EnumMap<>(StatutCompte.class));
             if (ligne[2] != null) {
                 parStatut.put((StatutCompte) ligne[2], (Long) ligne[3]);
             }
@@ -76,22 +77,22 @@ public class ServiceStatistiques {
         return resultat;
     }
 
-    private Comptes comptesGlobaux(List<ComptesFormation> parFormation) {
-        long invitation = 0;
-        long actifs = 0;
-        long suspendus = 0;
-        for (ComptesFormation c : parFormation) {
-            invitation += c.invitationEnvoyee();
-            actifs += c.actifs();
-            suspendus += c.suspendusInactifs();
+    private Comptes comptesGlobaux() {
+        Map<StatutCompte, Long> nombres = new EnumMap<>(StatutCompte.class);
+        for (Object[] ligne : depotStatistiques.compterParticipantsParStatut()) {
+            nombres.put((StatutCompte) ligne[0], (Long) ligne[1]);
         }
+        long invitation = nombres.getOrDefault(StatutCompte.INVITATION_ENVOYEE, 0L);
+        long actifs = nombres.getOrDefault(StatutCompte.ACTIF, 0L);
+        long suspendus = nombres.getOrDefault(StatutCompte.SUSPENDU_INACTIF, 0L);
         long total = invitation + actifs + suspendus;
         return new Comptes(invitation, actifs, suspendus, total, pourcentage(actifs, total));
     }
 
     private List<ConsultationOffre> consultations() {
         return depotStatistiques.listerConsultations().stream()
-                .map(l -> new ConsultationOffre((Long) l[0], (String) l[1], (StatutOffre) l[2], (Integer) l[3]))
+                .map(l -> new ConsultationOffre((Long) l[0], (String) l[1], (StatutOffre) l[2], (Integer) l[3],
+                        (Long) l[4]))
                 .toList();
     }
 

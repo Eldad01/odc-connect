@@ -8,7 +8,10 @@ import org.springframework.data.repository.query.Param;
 
 import com.odc.backend.entite.Formation;
 
-/** Accès à la table formation. Chacun y ajoute les requêtes dont il a besoin pour sa partie. */
+/**
+ * Accès à la table formation. Chacun y ajoute les requêtes dont il a besoin
+ * pour sa partie.
+ */
 public interface FormationDepot extends JpaRepository<Formation, Long> {
 
     boolean existsByIntituleIgnoreCase(String intitule);
@@ -19,8 +22,8 @@ public interface FormationDepot extends JpaRepository<Formation, Long> {
     /** Toutes les formations, par ordre alphabétique. */
     List<Formation> findAllByOrderByIntituleAsc();
 
-    /** Vrai si au moins un utilisateur est rattaché à cette formation. */
-    @Query("select case when count(u) > 0 then true else false end from Utilisateur u where u.formation.id = :id")
+    /** Vrai si au moins un participant a un parcours dans cette formation. */
+    @Query("select case when count(p) > 0 then true else false end from Parcours p where p.formation.id = :id")
     boolean aDesParticipants(@Param("id") Long id);
 
     /** Vrai si au moins une offre cible cette formation. */
