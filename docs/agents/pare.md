@@ -42,7 +42,7 @@ Lis ensuite `AGENTS.md` à la racine du dépôt : ses règles s'appliquent à to
   MAIL_PASSWORD=
   ```
   (`MAIL_PASSWORD` = **mot de passe d'application** Google de 16 caractères, jamais le mot de passe du compte.)
-- Contrat `ServiceEmail` : ajout d'**une seule** méthode, `envoyerResultatVerification(Utilisateur participant, Parcours parcours)` (après V2), utilisée par Jean-Jacques. Les autres méthodes ne changent pas.
+- Contrat `ServiceEmail` : ajout d'**une seule** méthode, `reponseVerification(Utilisateur participant, PeriodeParcours periode)` (après V2), utilisée par Jean-Jacques. Les autres méthodes ne changent pas.
 - Nouveaux dossiers : `src/main/resources/templates/emails/` (modèles), `scripts/` et `docs/sauvegarde.md` (sauvegarde).
 
 ---
@@ -57,13 +57,14 @@ Les tâches 1 à 4 peuvent commencer tout de suite. Les tâches 5 et 6 attendent
 - **3 nouvelles tentatives à 30 secondes d'intervalle** en cas d'échec ; après le dernier échec, une erreur claire dans les journaux (sans le contenu de l'e-mail ni le lien).
 - Modèles **Thymeleaf** en HTML simple, en français, lisibles sur smartphone : invitation, réinitialisation par l'administrateur, mot de passe oublié, nouvelle offre, rappel. Chaque notification d'offre contient le **titre de l'offre** et un **lien direct** vers sa page (`<app.frontend.url>/offres/{id}`).
 - Si `MAIL_USERNAME` est vide (poste d'un membre sans compte Gmail configuré), c'est `ServiceEmailProvisoire` qui reste utilisé (par exemple avec `@ConditionalOnProperty`) : l'application démarre et les e-mails sont seulement écrits dans les journaux.
+- L'adresse Gmail officielle d'envoi sera fournie plus tard par l'administrateur de l'ODC. Pour tes essais, mets une adresse Gmail de test et son mot de passe d'application dans **ton** `.env` (jamais dans Git).
 - Limite de Gmail : 500 destinataires par jour pour un compte gratuit. Une erreur de quota doit être signalée clairement dans les journaux.
 - Tests : avec un `JavaMailSender` simulé (Mockito), vérifier le destinataire, le sujet, le lien, et les 3 tentatives.
 
 ### Tâche 2 : notification des nouvelles offres (US 05)
 
 - Écoute de `OffrePublieeEvenement` **après la validation de la transaction** (`@TransactionalEventListener(phase = AFTER_COMMIT)`) et **en arrière-plan** (`@Async`).
-- Destinataires : participants **ACTIFS** dont une formation correspond à l'offre et dont les **notifications sont activées** (`parametres_notification.notifications_actives`). Avant la V2 : formation du compte ; après la V2 : parcours **VALIDE** (RG 07, RG 14).
+- Destinataires : participants **ACTIFS** dont une formation correspond à l'offre et dont les **notifications sont activées** (`parametres_notification.notifications_actives`). Avant la V2 : formation du compte ; après la V2 : formation dont le parcours a **au moins une période VALIDE** (RG 07, RG 14).
 - Enregistrement dans `notification` (type NOUVELLE_OFFRE) : la contrainte unique empêche un double envoi.
 - Envoi en **5 minutes au maximum** après la publication. Pas de requête dans une boucle : charger les destinataires en une requête.
 - Tests : tes tests publient eux-mêmes l'événement ; vérifier qu'un participant sans notifications, suspendu ou d'une autre formation ne reçoit rien.
@@ -88,12 +89,12 @@ Les tâches 1 à 4 peuvent commencer tout de suite. Les tâches 5 et 6 attendent
 - `GET /moi/candidatures` : offres notées « J'ai candidaté », avec la date de la candidature et le **statut actuel** de l'offre.
 - `POST /moi/candidatures/{offreId}` : **une seule candidature par offre** (409 sinon, RG 16) ; `DELETE /moi/candidatures/{offreId}` : annuler.
 - Le nombre de candidatures par offre doit pouvoir être compté par une requête du dépôt (utilisée par les statistiques d'Eldad).
-- Notifications et rappels : passage aux parcours **VALIDE** si ce n'est pas déjà fait.
+- Notifications et rappels : passage aux formations validées (parcours avec au moins une période VALIDE) si ce n'est pas déjà fait.
 - Tests d'intégration, dont le doublon.
 
 ### Tâche 6 : e-mail du résultat de la vérification (après V2)
 
-- Ajout de `envoyerResultatVerification(Utilisateur participant, Parcours parcours)` au contrat `ServiceEmail`, à sa version provisoire et à ta version réelle, avec son modèle Thymeleaf (formation validée, ou refusée avec le motif).
+- Ajout de `reponseVerification(Utilisateur participant, PeriodeParcours periode)` au contrat `ServiceEmail`, à sa version provisoire et à ta version réelle, avec son modèle Thymeleaf : formation et dates de la période, validée ou refusée avec le motif.
 - Préviens Jean-Jacques quand c'est fusionné : il l'utilise.
 
 ### Tâche 7 : sauvegarde de la base

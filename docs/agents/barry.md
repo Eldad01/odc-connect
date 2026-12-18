@@ -71,7 +71,7 @@ Les tâches 1 à 4 peuvent commencer tout de suite. La tâche 5 attend la **migr
 
 ### Tâche 5 : filtre « mes offres » (après V2 et la sécurité)
 
-- Paramètre `mesFormations=true` sur `GET /offres` pour un PARTICIPANT : offres qui ciblent l'une de ses formations **validées** (parcours VALIDE, RG 14).
+- Paramètre `mesFormations=true` sur `GET /offres` pour un PARTICIPANT : offres qui ciblent l'une de ses formations **validées**, c'est-à-dire un parcours avec au moins une période VALIDE (RG 14).
 - Protection des endpoints avec `@PreAuthorize` : lecture pour tout utilisateur connecté, écriture pour ADMIN.
 
 ---

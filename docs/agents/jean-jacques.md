@@ -31,7 +31,7 @@ Lis d'abord `AGENTS.md` à la racine du dépôt : ses règles s'appliquent à to
 
 ## Tâches (une tâche = une pull request, dans cet ordre)
 
-Les tâches 1 et 2 peuvent commencer tout de suite. Les tâches 3 à 6 utilisent les tables de la **migration V2** (parcours, attestation) : attends qu'Eldad l'ait fusionnée dans `develop`, puis `git pull origin develop`.
+Les tâches 1 et 2 peuvent commencer tout de suite. Les tâches 3 à 6 utilisent les tables de la **migration V2** (parcours, periode_parcours, attestation) : attends qu'Eldad l'ait fusionnée dans `develop`, puis `git pull origin develop`.
 
 ### Tâche 1 : gestion des comptes (sans V2)
 
@@ -44,35 +44,43 @@ Ton code d'inscription (`POST /participants`) reste tel quel pour l'instant ; il
 
 ### Tâche 2 : lecture des fichiers d'importation (sans V2)
 
-- Une classe dédiée (par exemple `LecteurFichierParticipants`) lit un fichier **CSV** (Apache Commons CSV, UTF-8, séparateur `;` ou `,`) ou **XLSX** (Apache POI), avec une ligne d'en-tête : `nom;prenom;email;formation` (`formation` = intitulé exact d'une formation existante).
+- Une classe dédiée (par exemple `LecteurFichierParticipants`) lit un fichier **CSV** (Apache Commons CSV, UTF-8, séparateur `;` ou `,`) ou **XLSX** (Apache POI), avec une ligne d'en-tête : `nom;prenom;email;formation;statut`.
+  - `formation` = intitulé exact d'une formation existante.
+  - `statut` = statut de la formation pour ce participant : `EN_COURS`, `TERMINEE` ou `ABANDONNEE` (majuscules ou minuscules acceptées).
 - Fichier refusé (400, message clair) s'il dépasse **5 Mo**, s'il n'est ni CSV ni XLSX, ou si l'en-tête est faux.
-- Chaque ligne est contrôlée : champs vides, e-mail invalide, formation inconnue, doublon dans le fichier. Résultat : la liste des lignes valides et un **rapport des lignes refusées** (numéro de ligne + motif en français).
+- Chaque ligne est contrôlée : champs vides, e-mail invalide, formation inconnue, statut inconnu, doublon dans le fichier. Résultat : la liste des lignes valides et un **rapport des lignes refusées** (numéro de ligne + motif en français).
 - Pas encore d'enregistrement en base : seulement la lecture et le contrôle, avec des tests (fichier valide, fichier vide, mauvais en-tête, lignes en erreur, fichier XLSX).
 
 ### Tâche 3 : inscription et importation avec les parcours (après V2)
 
-- `POST /participants` (ton code, à adapter) : nom, prénom, e-mail, formation.
-  - Adresse **nouvelle** : compte PARTICIPANT au statut INVITATION_ENVOYEE avec un **premier parcours VALIDE** dans cette formation, jeton ACTIVATION (72 h), invitation par e-mail.
-  - Adresse **déjà inscrite** : seulement un **nouveau parcours VALIDE** ; **409** si elle a déjà ce parcours.
+Rappel du modèle (V2) : un participant a **un seul parcours par formation** ; chaque parcours contient une ou plusieurs **périodes** (une par session suivie). Chaque période a ses dates, son statut, son certificat et sa propre **vérification** (EN_ATTENTE, VALIDE, REFUSE).
+
+- `POST /participants` (ton code, à adapter) : **cinq champs obligatoires** : nom, prénom, e-mail, formation et statut (EN_COURS, TERMINEE ou ABANDONNEE).
+  - Adresse **nouvelle** : compte PARTICIPANT au statut INVITATION_ENVOYEE, un parcours dans cette formation et sa **première période VALIDE** avec le statut choisi (dates vides), jeton ACTIVATION (72 h), invitation par e-mail.
+  - Adresse **déjà inscrite**, formation **nouvelle** pour elle : on ajoute seulement le parcours et sa première période VALIDE (pas de second compte).
+  - Adresse **déjà inscrite dans cette formation** : **409** « déjà inscrit dans cette formation » (les sessions suivantes sont déclarées par le participant lui-même, tâche 4).
 - `GET /participants` : liste paginée (20 par défaut), filtres facultatifs `formationId` et `statut`.
-- `POST /participants/importation` (fichier) : utilise la tâche 2, puis enregistre **par lots de 200 lignes** avec la même règle (nouvelle adresse = compte + parcours ; adresse connue = parcours). Réponse : nombre de comptes créés, de parcours ajoutés, et rapport des lignes refusées. Les e-mails partent en arrière-plan, sans faire attendre la réponse.
-- Exigence : **200 lignes en moins de 5 secondes** ; pas de requête dans une boucle (charger d'un coup les adresses et formations existantes).
-- Tests : un test d'intégration avec un fichier de 200 lignes qui vérifie le temps, et les cas 409.
+- `POST /participants/importation` (fichier) : utilise la tâche 2, puis enregistre **par lots de 200 lignes** avec les mêmes règles ; une ligne « déjà inscrit dans cette formation » va dans le rapport des lignes refusées (réimporter un fichier ne crée donc aucun doublon). Réponse : nombre de comptes créés, de parcours ajoutés, et rapport des lignes refusées. Les e-mails partent en arrière-plan, sans faire attendre la réponse.
+- Exigence : **200 lignes en moins de 5 secondes** ; pas de requête dans une boucle (charger d'un coup les adresses, formations et parcours existants).
+- Tests : un test d'intégration avec un fichier de 200 lignes qui vérifie le temps, le cas 409, et un fichier importé deux fois.
 
 ### Tâche 4 : formations suivies, côté participant (US 10, après V2)
 
-- `GET /moi/parcours` : les parcours du participant connecté (formation, dates de début et de fin, statut EN_COURS / TERMINEE / ABANDONNEE, certificat obtenu, état de la vérification, motif du refus).
-- `POST /moi/parcours` (multipart : données + fichier) : déclarer une formation de l'ODC avec une **attestation PDF, JPG ou PNG de 5 Mo au maximum**. Le parcours est créé **EN_ATTENTE** (RG 13). 409 s'il a déjà un parcours dans cette formation.
-- `PUT /moi/parcours/{id}` et `DELETE /moi/parcours/{id}` : seulement pour ses propres parcours, et seulement s'ils sont EN_ATTENTE ou REFUSE (un parcours VALIDE ne se modifie plus).
-- Attestation : **type vérifié sur le contenu** du fichier (signature des premiers octets), pas seulement sur l'extension ; fichier enregistré dans `app.attestations.dossier` sous un nom aléatoire (jamais le nom envoyé) ; ligne dans la table `attestation` (nom d'origine, type, taille, emplacement).
-- Tests : déclaration réussie, mauvais format, fichier trop gros, parcours d'un autre participant (403 ou 404).
+- `GET /moi/parcours` : les parcours du participant connecté, chacun avec sa formation et la liste de ses **périodes** (dates de début et de fin, statut EN_COURS / TERMINEE / ABANDONNEE, certificat obtenu, état de la vérification, motif du refus).
+- `POST /moi/parcours` (multipart : formation, dates, statut, certificat + fichier) : déclarer une formation suivie avec une **attestation PDF, JPG ou PNG de 5 Mo au maximum**. La période est créée **EN_ATTENTE** (RG 13).
+  - Formation **nouvelle** pour lui : création du parcours et de sa première période.
+  - Formation **déjà dans ses parcours** (il l'a suivie une autre fois) : ajout d'une **nouvelle période** au parcours existant. 409 si les dates chevauchent une période existante.
+- `PUT /moi/periodes/{id}` et `DELETE /moi/periodes/{id}` : seulement pour ses propres périodes, et seulement si elles sont EN_ATTENTE ou REFUSE (une période VALIDE ne se modifie plus). Si la dernière période d'un parcours est supprimée, le parcours l'est aussi.
+- Attestation : jointe à **la période** qu'elle prouve ; **type vérifié sur le contenu** du fichier (signature des premiers octets), pas seulement sur l'extension ; fichier enregistré dans `app.attestations.dossier` sous un nom aléatoire (jamais le nom envoyé) ; ligne dans la table `attestation` (nom d'origine, type, taille, emplacement).
+- Tests : déclaration d'une nouvelle formation, ajout d'une seconde période, dates qui se chevauchent, mauvais format, fichier trop gros, période d'un autre participant (403 ou 404).
 
 ### Tâche 5 : vérification par l'administrateur (US 10, après V2)
 
-- `GET /parcours?verification=EN_ATTENTE` : liste paginée des parcours à vérifier (ADMIN).
-- `GET /parcours/{id}/attestation` : télécharge le fichier, **seulement pour son propriétaire ou un administrateur** (RG 15).
-- `PATCH /parcours/{id}/verification` : VALIDE ou REFUSE ; le **motif est obligatoire** en cas de refus.
-- E-mail au participant après la vérification : utilise `ServiceEmail.envoyerResultatVerification(participant, parcours)`, ajoutée au contrat par Paré. Si elle n'est pas encore dans `develop`, préviens Paré et Eldad (ne modifie pas le contrat toi-même).
+- `GET /periodes?verification=EN_ATTENTE` : liste paginée des périodes à vérifier (ADMIN). Chaque élément indique s'il s'agit d'un **nouveau parcours** (aucune période déjà validée dans cette formation) ou d'une **nouvelle période** d'une formation déjà validée, avec les périodes déjà validées, pour que l'administrateur voie l'historique.
+- `GET /periodes/{id}/attestation` : télécharge le fichier, **seulement pour son propriétaire ou un administrateur** (RG 15).
+- `PATCH /periodes/{id}/verification` : VALIDE ou REFUSE ; le **motif est obligatoire** en cas de refus.
+- Une formation compte pour le filtre, les notifications et les statistiques dès qu'**au moins une période** de son parcours est VALIDE (RG 14).
+- E-mail au participant après la vérification : utilise `ServiceEmail.reponseVerification(participant, periode)`, ajoutée au contrat par Paré. Si elle n'est pas encore dans `develop`, préviens Paré et Eldad (ne modifie pas le contrat toi-même).
 - Tests de chaque cas, dont un PARTICIPANT qui essaie de vérifier (403).
 
 ### Tâche 6 : tests de charge de ta partie
@@ -86,7 +94,7 @@ Ton code d'inscription (`POST /participants`) reste tel quel pour l'instant ; il
 
 **US 01 : Gestion et ajout des participants** (Administrateur, DOIT)
 En tant qu'administrateur ODC, je veux inscrire manuellement un participant ou importer une liste de participants, en associant chaque participant à sa formation, afin de contrôler l'accès à la plateforme, de garantir la fiabilité des données et de réserver les opportunités aux apprenants de l'ODC.
-- 1.1 L'administrateur doit pouvoir inscrire un participant avec un formulaire de quatre champs obligatoires (nom, prénom, adresse e-mail et formation suivie), en moins de 60 secondes.
+- 1.1 L'administrateur doit pouvoir inscrire un participant avec un formulaire de cinq champs obligatoires (nom, prénom, adresse e-mail, formation suivie et statut de cette formation), en moins de 60 secondes.
 - 1.2 Il doit pouvoir importer un fichier CSV ou XLSX de 5 Mo au maximum, sans limite du nombre de participants ; les lignes sont traitées par lots, et 200 lignes doivent l'être en moins de cinq secondes.
 - 2.1 Après validation de l'inscription, chaque participant doit recevoir une invitation par e-mail en deux minutes au maximum.
 - 2.2 L'invitation doit contenir un lien unique qui permet au participant de créer son mot de passe ; ce lien doit expirer après 72 heures.
@@ -113,16 +121,17 @@ Test : étant donné un participant connecté, quand il déclare une formation a
 
 **Endpoints (section 3.5)**
 - Participants (ADMIN) : `GET` et `POST /participants`, `POST /participants/importation`, `PATCH /participants/{id}/statut`.
-- Formations suivies : `GET` et `POST /moi/parcours`, `GET /parcours/{id}/attestation` ; `GET /parcours?verification=EN_ATTENTE`, `PATCH /parcours/{id}/verification`. Déclaration : PARTICIPANT ; vérification : ADMIN.
+- Formations suivies : `GET` et `POST /moi/parcours`, `PUT` et `DELETE /moi/periodes/{id}`, `GET /periodes/{id}/attestation` ; `GET /periodes?verification=EN_ATTENTE`, `PATCH /periodes/{id}/verification`. Déclaration : PARTICIPANT ; vérification : ADMIN.
 
 **Traitements (section 3.6)**
-- Importation : fichier de 5 Mo au maximum, traité par lots de 200 lignes ; chaque ligne est contrôlée ; une adresse déjà connue reçoit un nouveau parcours au lieu d'un second compte ; rapport des lignes refusées avec leur motif.
+- Importation : fichier de 5 Mo au maximum, traité par lots de 200 lignes ; chaque ligne est contrôlée ; une adresse déjà connue reçoit un nouveau parcours au lieu d'un second compte (refusée si elle est déjà inscrite dans cette formation) ; rapport des lignes refusées avec leur motif.
 - Envoi des e-mails : en arrière-plan, sans faire attendre l'utilisateur.
 
 **Tables (après V2)**
 - `utilisateur` : nom, prénom, e-mail unique, mot de passe haché, rôle, statut, nombre d'échecs, fin du blocage (plus de colonne `formation_id`).
-- `parcours` : participant, formation, date de début, date de fin, statut (EN_COURS, TERMINEE, ABANDONNEE), certificat obtenu, vérification (EN_ATTENTE, VALIDE, REFUSE), motif du refus, date de déclaration.
-- `attestation` : parcours, nom d'origine, type (PDF, JPG ou PNG), taille, emplacement de stockage.
+- `parcours` : participant, formation ; **un seul par participant et par formation**.
+- `periode_parcours` : parcours, date de début, date de fin (facultatives), statut (EN_COURS, TERMINEE, ABANDONNEE), certificat obtenu, vérification (EN_ATTENTE, VALIDE, REFUSE), motif du refus, date de déclaration.
+- `attestation` : période, nom d'origine, type (PDF, JPG ou PNG), taille, emplacement de stockage.
 
 **Sécurité (section 4.2)** : attestations limitées à PDF, JPG et PNG et à 5 Mo ; type vérifié sur le contenu ; accès réservé au participant concerné et aux administrateurs.
 
@@ -132,5 +141,5 @@ Test : étant donné un participant connecté, quand il déclare une formation a
 
 - `ServiceJeton` : version provisoire en attendant celle d'Isabelle (même interface).
 - `ServiceEmail` : version provisoire ; Paré fournit la vraie (elle est branchée à la fusion).
-- Barry, Paré et Eldad utilisent tes parcours VALIDE (filtre « mes offres », notifications, statistiques).
+- Barry, Paré et Eldad utilisent les formations validées de tes participants (filtre « mes offres », notifications, statistiques).
 - Dès que la sécurité d'Isabelle est dans `develop`, protège tes endpoints (`@PreAuthorize`) et ajoute l'utilisateur connecté dans tes tests (`@WithMockUser` ou un vrai jeton).
