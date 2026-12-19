@@ -7,12 +7,18 @@ import org.springframework.stereotype.Service;
 import com.odc.backend.entite.Offre;
 import com.odc.backend.entite.Utilisateur;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+
 /**
- * Version provisoire de ServiceEmail : elle n'envoie rien, elle écrit seulement dans les journaux.
- * Elle permet à chacun de travailler en attendant la version réelle.
- * À SUPPRIMER par Jean-Jacques quand il ajoute sa version réelle (sinon Spring trouvera deux ServiceEmail).
+ * Version provisoire de ServiceEmail : elle n'envoie rien, elle écrit seulement
+ * dans les journaux.
+ * Active quand aucune adresse Gmail n'est configurée (MAIL_USERNAME vide), par
+ * exemple sur le poste
+ * d'un membre ou dans les tests. Sinon, c'est ServiceEmailReel qui est utilisé.
  */
 @Service
+@ConditionalOnExpression("'${spring.mail.username:}'.isBlank()")
+
 public class ServiceEmailProvisoire implements ServiceEmail {
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceEmailProvisoire.class);
@@ -24,7 +30,8 @@ public class ServiceEmailProvisoire implements ServiceEmail {
 
     @Override
     public void envoyerReinitialisationParAdministrateur(Utilisateur participant, String lienReinitialisation) {
-        journal.info("[E-MAIL PROVISOIRE] Reinitialisation (administrateur) a {} : {}", participant.getEmail(), lienReinitialisation);
+        journal.info("[E-MAIL PROVISOIRE] Reinitialisation (administrateur) a {} : {}", participant.getEmail(),
+                lienReinitialisation);
     }
 
     @Override
