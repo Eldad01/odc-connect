@@ -1,11 +1,15 @@
 package com.odc.backend.service;
 
 import java.io.UnsupportedEncodingException;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -15,12 +19,12 @@ import org.thymeleaf.ITemplateEngine;
 import org.thymeleaf.context.Context;
 
 import com.odc.backend.entite.Offre;
+import com.odc.backend.entite.PeriodeParcours;
+import com.odc.backend.entite.StatutVerification;
 import com.odc.backend.entite.Utilisateur;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
-
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 
 /**
  * Version réelle de ServiceEmail : envoi par Gmail (SMTP), en arrière-plan,
@@ -29,25 +33,30 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
  */
 @Service
 @ConditionalOnExpression("!'${spring.mail.username:}'.isBlank()")
-
 public class ServiceEmailReel implements ServiceEmail {
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceEmailReel.class);
 
     /** Nombre de nouveaux essais après un premier échec. */
     private static final int NOMBRE_RELANCES = 3;
+
+    private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
     private final JavaMailSender envoyeur;
     private final ITemplateEngine modeles;
+    private final TaskExecutor executeur;
     private final String expediteur;
     private final String urlFrontend;
     private final long delaiRelanceMs;
 
     public ServiceEmailReel(JavaMailSender envoyeur, ITemplateEngine modeles,
+            @Qualifier("applicationTaskExecutor") TaskExecutor executeur,
             @Value("${spring.mail.username}") String expediteur,
             @Value("${app.frontend.url:http://localhost:4200}") String urlFrontend,
             @Value("${app.mail.delai-relance-ms:30000}") long delaiRelanceMs) {
         this.envoyeur = envoyeur;
         this.modeles = modeles;
+        this.executeur = executeur;
         this.expediteur = expediteur;
         this.urlFrontend = urlFrontend;
         this.delaiRelanceMs = delaiRelanceMs;
@@ -104,6 +113,29 @@ public class ServiceEmailReel implements ServiceEmail {
     }
 
     /**
+     * Pas de @Async ici : on lit d'abord la formation dans la transaction de
+     * l'appelant
+     * (liens LAZY), puis seul l'envoi part en arrière-plan.
+     */
+    @Override
+    public void reponseVerification(Utilisateur participant, PeriodeParcours periode) {
+        String formation = periode.getParcours().getFormation().getIntitule() + texteDates(periode);
+        String destinataire = participant.getEmail();
+        String titre = "Bonjour " + participant.getPrenom() + ",";
+        boolean validee = periode.getVerification() == StatutVerification.VALIDE;
+        String sujet = validee ? "ODC CONNECT : votre formation a été validée"
+                : "ODC CONNECT : votre formation n'a pas été validée";
+        String message = validee
+                ? "L'administrateur de l'ODC a validé votre formation « " + formation + " ». "
+                        + "Vous recevrez désormais les offres qui concernent cette formation."
+                : "L'administrateur de l'ODC n'a pas validé votre formation « " + formation + " ». "
+                        + "Motif : " + periode.getMotifRefus() + " Vous pouvez corriger votre déclaration "
+                        + "depuis votre profil.";
+        String lien = urlFrontend + "/profil";
+        executeur.execute(() -> envoyer(destinataire, sujet, titre, message, "Voir mon profil", lien));
+    }
+
+    /**
      * Remplit le modèle email.html puis l'envoie ; 3 nouveaux essais en cas
      * d'échec.
      */
@@ -141,6 +173,21 @@ public class ServiceEmailReel implements ServiceEmail {
 
     private String lienOffre(Offre offre) {
         return urlFrontend + "/offres/" + offre.getId();
+    }
+
+    /**
+     * « (du 06/01/2025 au 27/06/2025) », ou une seule date, ou rien si les dates
+     * sont vides.
+     */
+    private static String texteDates(PeriodeParcours periode) {
+        if (periode.getDateDebut() != null && periode.getDateFin() != null) {
+            return " (du " + periode.getDateDebut().format(FORMAT_DATE) + " au "
+                    + periode.getDateFin().format(FORMAT_DATE) + ")";
+        }
+        if (periode.getDateDebut() != null) {
+            return " (depuis le " + periode.getDateDebut().format(FORMAT_DATE) + ")";
+        }
+        return "";
     }
 
     private void attendre() {
