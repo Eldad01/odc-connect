@@ -2,6 +2,9 @@ package com.odc.backend.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,6 +70,32 @@ public class ServiceNotification {
         journal.info("Offre {} : {} participant(s) notifie(s)", offreId, destinataires.size());
     }
 
+    /**
+     * Rappels des offres dont la date limite tombe dans les 24 heures (US 05, US
+     * 08). Renvoie leur nombre.
+     */
+    @Transactional
+    public int envoyerRappels(LocalDateTime maintenant) {
+        List<Object[]> paires = notificationDepot.trouverRappelsAEnvoyer(maintenant, maintenant.plusHours(24));
+        if (paires.isEmpty()) {
+            return 0;
+        }
+        Map<Long, Utilisateur> participants = utilisateurDepot
+                .findAllById(paires.stream().map(paire -> id(paire[0])).toList()).stream()
+                .collect(Collectors.toMap(Utilisateur::getId, Function.identity()));
+        Map<Long, Offre> offres = offreDepot
+                .findAllById(paires.stream().map(paire -> id(paire[1])).toList()).stream()
+                .collect(Collectors.toMap(Offre::getId, Function.identity()));
+        for (Object[] paire : paires) {
+            Utilisateur participant = participants.get(id(paire[0]));
+            Offre offre = offres.get(id(paire[1]));
+            notificationDepot.save(new Notification(participant, offre, TypeNotification.RAPPEL));
+            serviceEmail.envoyerRappel(participant, offre);
+        }
+        journal.info("{} rappel(s) envoye(s)", paires.size());
+        return paires.size();
+    }
+
     /** « Mes notifications » : la plus récente d'abord (US 05). */
     @Transactional(readOnly = true)
     public Page<NotificationReponse> listerPourParticipant(Long participantId, Pageable pageable) {
@@ -104,5 +133,13 @@ public class ServiceNotification {
     private boolean estOuverte(Offre offre) {
         return offre.getStatut() == StatutOffre.ACTIVE
                 && (offre.getDateLimite() == null || offre.getDateLimite().isAfter(LocalDateTime.now()));
+    }
+
+    /**
+     * Les nombres renvoyés par une requête SQL native arrivent comme Number : on
+     * les convertit en Long.
+     */
+    private static Long id(Object valeur) {
+        return ((Number) valeur).longValue();
     }
 }
