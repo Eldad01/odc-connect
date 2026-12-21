@@ -17,6 +17,6 @@ if [ "$REPONSE" != "OUI" ]; then
     exit 1
 fi
 
-docker exec -i odc-db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < "$FICHIER"
+docker exec -i "${CONTENEUR_DB:-odc-db}" sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < "$FICHIER"
 
 echo "Restauration terminee. Vous pouvez relancer l'API."

@@ -14,7 +14,7 @@ mkdir -p "$DOSSIER"
 # 1. La base : pg_dump dans le conteneur, au format compresse de PostgreSQL (-Fc).
 #    On ecrit d'abord un fichier temporaire : une sauvegarde ratee ne remplace jamais une bonne.
 FICHIER="$DOSSIER/base_$DATE.dump"
-docker exec odc-db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$FICHIER.tmp"
+docker exec "${CONTENEUR_DB:-odc-db}" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$FICHIER.tmp"
 mv "$FICHIER.tmp" "$FICHIER"
 
 # 2. Les attestations, si le dossier existe deja
