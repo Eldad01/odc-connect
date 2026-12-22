@@ -5,3 +5,7 @@
 backend/target/
 node_modules/
 .DS_Store
+sauvegardes/
+deploiement/.env.prod
+deploiement/certificats/
+backend/donnees/

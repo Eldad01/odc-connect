@@ -1,0 +1,45 @@
+# Sauvegarde et restauration de la base ODC CONNECT
+
+Exigence (cahier des charges, section 4.3) : sauvegarde quotidienne de la base et des attestations,
+conservée 7 jours ; restauration testée avant la mise en production, en moins de 4 heures.
+
+## Lancer une sauvegarde
+
+Depuis la racine du projet, la base étant démarrée (`docker compose start db`) :
+
+    bash scripts/sauvegarde.sh
+
+Sous Windows, utiliser Git Bash. Les fichiers sont créés dans `sauvegardes/` :
+`base_AAAA-MM-JJ_HHMM.dump` (la base) et `attestations_AAAA-MM-JJ_HHMM.tar.gz` (les attestations).
+Les fichiers de plus de 7 jours sont supprimés automatiquement.
+
+## Planifier la sauvegarde sur le serveur (une fois par jour, à 2 h)
+
+Sur le serveur Linux, ouvrir la planification avec `crontab -e` et ajouter :
+
+    0 2 * * * cd /opt/odc-connect && bash scripts/sauvegarde.sh >> /var/log/odc-sauvegarde.log 2>&1
+
+(Remplacer `/opt/odc-connect` par le dossier du projet sur le serveur.)
+
+Important : copier aussi régulièrement le dossier `sauvegardes/` sur une autre machine.
+Une sauvegarde gardée seulement sur le serveur disparaît avec lui en cas de panne du disque.
+
+## Restaurer
+
+1. Arrêter l'API.
+2. Restaurer la base (le script demande de taper OUI) :
+
+   bash scripts/restauration.sh sauvegardes/base_AAAA-MM-JJ_HHMM.dump
+
+3. Restaurer les attestations :
+
+   mkdir -p backend/donnees/attestations
+   tar -xzf sauvegardes/attestations_AAAA-MM-JJ_HHMM.tar.gz -C backend/donnees/attestations
+
+4. Relancer l'API et vérifier `GET /actuator/health` et `GET /statistiques`.
+
+## Compte rendu du test de restauration
+
+| Date       | Fichier restauré          | Durée              | Résultat                                       | Testé par |
+| ---------- | ------------------------- | ------------------ | ---------------------------------------------- | --------- |
+| 21/12/2026 | base_2026-12-21_1118.dump | moins d'une minute | Réussi : API relancée, statistiques identiques | (ton nom) |
