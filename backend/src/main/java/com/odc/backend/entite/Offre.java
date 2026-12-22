@@ -34,9 +34,9 @@ public class Offre {
     @Column(name = "organisation", nullable = false, length = 200)
     private String organisation;
 
-    /** Liste des valeurs à préciser (I 2) : Barry la transformera en énumération (T 3). */
+    @Enumerated(EnumType.STRING)
     @Column(name = "type_contrat", nullable = false, length = 30)
-    private String typeContrat;
+    private TypeOffre typeContrat;
 
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
     private String description;
@@ -76,7 +76,7 @@ public class Offre {
         // constructeur exigé par JPA
     }
 
-    public Offre(String titre, String organisation, String typeContrat, String description,
+    public Offre(String titre, String organisation, TypeOffre typeContrat, String description,
                  String competencesRequises, String contactCandidature, Utilisateur auteur) {
         this.titre = titre;
         this.organisation = organisation;
@@ -85,6 +85,12 @@ public class Offre {
         this.competencesRequises = competencesRequises;
         this.contactCandidature = contactCandidature;
         this.auteur = auteur;
+    }
+
+    public Offre(String titre, String organisation, String typeContrat, String description,
+                 String competencesRequises, String contactCandidature, Utilisateur auteur) {
+        this(titre, organisation, TypeOffre.valueOf(typeContrat), description,
+                competencesRequises, contactCandidature, auteur);
     }
 
     @PrePersist
@@ -118,12 +124,16 @@ public class Offre {
         this.organisation = organisation;
     }
 
-    public String getTypeContrat() {
+    public TypeOffre getTypeContrat() {
         return typeContrat;
     }
 
-    public void setTypeContrat(String typeContrat) {
+    public void setTypeContrat(TypeOffre typeContrat) {
         this.typeContrat = typeContrat;
+    }
+
+    public void setTypeContrat(String typeContrat) {
+        this.typeContrat = TypeOffre.valueOf(typeContrat);
     }
 
     public String getDescription() {
