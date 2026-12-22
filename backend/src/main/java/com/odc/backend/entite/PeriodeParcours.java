@@ -98,6 +98,15 @@ public class PeriodeParcours {
         this.motifRefus = motif.strip();
     }
 
+    /**
+     * Le participant a modifié une période refusée ou en attente : elle repart
+     * en vérification, sans ancien motif de refus (US 10, tâche 4).
+     */
+    public void remettreEnAttente() {
+        this.verification = StatutVerification.EN_ATTENTE;
+        this.motifRefus = null;
+    }
+
     public Long getId() {
         return id;
     }

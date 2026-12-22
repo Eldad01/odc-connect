@@ -8,13 +8,19 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Gestionnaire d'erreurs centralisé : toutes les erreurs sortent au même format JSON.
@@ -57,6 +63,39 @@ public class GestionnaireErreurs {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ReponseErreur> parametreManquant(MissingServletRequestParameterException e) {
         return reponse(HttpStatus.BAD_REQUEST, "Le paramètre « " + e.getParameterName() + " » est obligatoire.");
+    }
+
+    /** 400 : fichier obligatoire manquant dans une requête multipart. */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ReponseErreur> fichierManquant(MissingServletRequestPartException e) {
+        return reponse(HttpStatus.BAD_REQUEST, "Le fichier est obligatoire.");
+    }
+
+    /** 400 : fichier plus gros que la limite multipart autorisée. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e,
+            HttpServletRequest requete) {
+        boolean attestation = requete != null && requete.getRequestURI() != null
+                && requete.getRequestURI().startsWith("/moi/");
+        return reponse(HttpStatus.BAD_REQUEST,
+                attestation ? "Le fichier ne doit pas dépasser 5 Mo." : "Le fichier ne doit pas dépasser 10 Mo.");
+    }
+
+    /** 400 : requête multipart mal formée. */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ReponseErreur> requeteMultipartIllisible(MultipartException e) {
+        return reponse(HttpStatus.BAD_REQUEST, "Le fichier envoyé est illisible.");
+    }
+
+    /** 415 : contenu qui n'est pas au bon format (multipart ou JSON). */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ReponseErreur> typeContenuRefuse(HttpMediaTypeNotSupportedException e,
+            HttpServletRequest requete) {
+        String uri = requete == null ? null : requete.getRequestURI();
+        boolean json = uri != null && uri.startsWith("/periodes/");
+        return reponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                json ? "Le contenu de la requête doit être au format JSON."
+                        : "Le contenu de la requête doit être au format multipart/form-data.");
     }
 
     /** 404 : adresse inconnue. */
