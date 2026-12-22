@@ -1,90 +1,115 @@
-
 package com.odc.backend.service;
 
+import java.util.Locale;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.odc.backend.convertisseur.ParticipantConvertisseur;
 import com.odc.backend.depot.FormationDepot;
+import com.odc.backend.depot.ParcoursDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.ParticipantCreationRequete;
+import com.odc.backend.dto.ParticipantReponse;
 import com.odc.backend.entite.Formation;
+import com.odc.backend.entite.Parcours;
+import com.odc.backend.entite.PeriodeParcours;
 import com.odc.backend.entite.Role;
 import com.odc.backend.entite.StatutCompte;
+import com.odc.backend.entite.StatutParcours;
 import com.odc.backend.entite.TypeJeton;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.UriComponentsBuilder;
-
+/**
+ * Inscription manuelle d'un participant (US 01, RG 02, RG 17).
+ * Un nouveau compte est créé au statut INVITATION_ENVOYEE avec un parcours et
+ * une première période validée ; une adresse déjà inscrite reçoit seulement un
+ * nouveau parcours ; une adresse déjà inscrite dans cette formation est refusée.
+ */
 @Service
 public class ServiceParticipant {
 
+    private static final Logger journal = LoggerFactory.getLogger(ServiceParticipant.class);
+
     private final UtilisateurDepot utilisateurDepot;
     private final FormationDepot formationDepot;
+    private final ParcoursDepot parcoursDepot;
     private final ServiceJeton serviceJeton;
     private final ServiceEmail serviceEmail;
+    private final LiensFrontend liensFrontend;
 
-    @Value("${app.frontend.url:http://localhost:4200}")
-    private String urlFrontend;
-
-    public ServiceParticipant(
-            UtilisateurDepot utilisateurDepot,
+    public ServiceParticipant(UtilisateurDepot utilisateurDepot,
             FormationDepot formationDepot,
+            ParcoursDepot parcoursDepot,
             ServiceJeton serviceJeton,
-            ServiceEmail serviceEmail) {
+            ServiceEmail serviceEmail,
+            LiensFrontend liensFrontend) {
         this.utilisateurDepot = utilisateurDepot;
         this.formationDepot = formationDepot;
+        this.parcoursDepot = parcoursDepot;
         this.serviceJeton = serviceJeton;
         this.serviceEmail = serviceEmail;
+        this.liensFrontend = liensFrontend;
+    }
+
+    /** Résultat de l'inscription : compte créé, ou parcours ajouté à un compte existant. */
+    public record ResultatInscription(ParticipantReponse participant, boolean nouveauCompte) {
     }
 
     @Transactional
-    public Long inscrire(ParticipantCreationRequete requete) {
-
-        String email = requete.email().trim().toLowerCase();
-
-        // Vérifier si l'adresse e-mail existe déjà
-        if (utilisateurDepot.existsByEmailIgnoreCase(email)) {
-            throw new ConflitException(
-                    "Un utilisateur possède déjà cette adresse e-mail.");
-        }
-
-        // Vérifier que la formation existe
+    public ResultatInscription inscrire(ParticipantCreationRequete requete) {
+        String email = requete.email().trim().toLowerCase(Locale.ROOT);
         Formation formation = formationDepot.findById(requete.formationId())
-                .orElseThrow(() ->
-                        new RessourceIntrouvableException("Formation introuvable."));
+                .orElseThrow(() -> new RessourceIntrouvableException("Formation introuvable."));
 
-        // Créer le participant
-        Utilisateur participant = new Utilisateur(
+        return utilisateurDepot.findByEmailIgnoreCase(email)
+                .map(existant -> ajouterParcours(existant, formation, requete.statut()))
+                .orElseGet(() -> creerCompte(requete, email, formation));
+    }
+
+    private ResultatInscription creerCompte(ParticipantCreationRequete requete, String email, Formation formation) {
+        Utilisateur participant = utilisateurDepot.save(new Utilisateur(
                 requete.nom().trim(),
                 requete.prenom().trim(),
                 email,
                 Role.PARTICIPANT,
-                StatutCompte.INVITATION_ENVOYEE,
-                formation
-        );
+                StatutCompte.INVITATION_ENVOYEE));
 
-        participant = utilisateurDepot.save(participant);
+        enregistrerParcoursValide(participant, formation, requete.statut());
 
-        // Générer le jeton d'activation
-        String jeton = serviceJeton.creerJeton(
-                participant,
-                TypeJeton.ACTIVATION
-        );
+        String jeton = serviceJeton.creerJeton(participant, TypeJeton.ACTIVATION);
+        serviceEmail.envoyerInvitation(participant, liensFrontend.activation(jeton));
 
-        // Construire le lien d'activation
-        String lienActivation = UriComponentsBuilder
-                .fromUriString(urlFrontend)
-                .path("/activation")
-                .queryParam("token", jeton)
-                .build()
-                .encode()
-                .toUriString();
+        journal.info("Participant inscrit : id {}", participant.getId());
+        return new ResultatInscription(ParticipantConvertisseur.versReponse(participant), true);
+    }
 
-        // Envoyer l'invitation
-        serviceEmail.envoyerInvitation(participant, lienActivation);
+    private ResultatInscription ajouterParcours(Utilisateur existant, Formation formation, StatutParcours statut) {
+        if (existant.getRole() != Role.PARTICIPANT) {
+            throw new ConflitException("Cette adresse e-mail appartient déjà à un compte administrateur.");
+        }
+        if (parcoursDepot.existsByParticipantIdAndFormationId(existant.getId(), formation.getId())) {
+            throw new ConflitException("Ce participant est déjà inscrit dans cette formation.");
+        }
 
-        return participant.getId();
+        enregistrerParcoursValide(existant, formation, statut);
+
+        journal.info("Parcours ajouté au participant id {} pour la formation id {}", existant.getId(), formation.getId());
+        return new ResultatInscription(ParticipantConvertisseur.versReponse(existant), false);
+    }
+
+    /**
+     * Crée le parcours et sa première période, validée d'office (RG 02).
+     * Les dates restent vides : l'administrateur ne les fournit pas à l'inscription.
+     */
+    private void enregistrerParcoursValide(Utilisateur participant, Formation formation, StatutParcours statut) {
+        Parcours parcours = new Parcours(participant, formation);
+        PeriodeParcours periode = parcours.ajouterPeriode(statut, null, null, false);
+        periode.valider();
+        parcoursDepot.save(parcours);
     }
 }

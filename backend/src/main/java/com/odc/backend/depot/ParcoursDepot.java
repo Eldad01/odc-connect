@@ -9,4 +9,7 @@ import com.odc.backend.entite.Parcours;
  * sa partie.
  */
 public interface ParcoursDepot extends JpaRepository<Parcours, Long> {
+
+    /** Vrai si ce participant a déjà un parcours dans cette formation (RG 17). */
+    boolean existsByParticipantIdAndFormationId(Long participantId, Long formationId);
 }
