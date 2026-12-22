@@ -20,6 +20,8 @@ import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * Gestionnaire d'erreurs centralisé : toutes les erreurs sortent au même format JSON.
  * Isabel y ajoutera le cas AccessDeniedException (403) avec la sécurité.
@@ -71,8 +73,12 @@ public class GestionnaireErreurs {
 
     /** 400 : fichier plus gros que la limite multipart autorisée. */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e) {
-        return reponse(HttpStatus.BAD_REQUEST, "Le fichier ne doit pas dépasser 10 Mo.");
+    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e,
+            HttpServletRequest requete) {
+        boolean attestation = requete != null && requete.getRequestURI() != null
+                && requete.getRequestURI().startsWith("/moi/");
+        return reponse(HttpStatus.BAD_REQUEST,
+                attestation ? "Le fichier ne doit pas dépasser 5 Mo." : "Le fichier ne doit pas dépasser 10 Mo.");
     }
 
     /** 400 : requête multipart mal formée. */
