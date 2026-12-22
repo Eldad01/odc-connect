@@ -1,3 +1,23 @@
-/* You can add global styles to this file, and also import other style files */
-
 @import 'tailwindcss';
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-odc-orange: #FF7900;
+  --color-odc-orange-fonce: #A84300;
+  --color-odc-orange-clair: #FFF1E6;
+  --color-encre: #141414;
+  --color-fond: #F6F6F4;
+  --color-bordure: #E6E4E0;
+  --color-gris-texte: #5E5E5E;
+  --color-succes: #1E6B34;
+  --color-succes-clair: #E6F4EA;
+  --color-danger: #B42318;
+  --color-danger-clair: #FDECEA;
+}
+
+@layer base {
+  body {
+    @apply bg-fond text-encre font-sans antialiased;
+  }
+}
