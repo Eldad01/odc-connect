@@ -261,7 +261,7 @@ public class LecteurFichierParticipants {
             }
 
             if (motifs.isEmpty()) {
-                valides.add(new LigneParticipantValide(nom, prenom, emailNettoye, formation, statut));
+                valides.add(new LigneParticipantValide(ligne.numeroLigne(), nom, prenom, emailNettoye, formation, statut));
             } else {
                 refusees.add(new LigneParticipantRefusee(ligne.numeroLigne(), String.join(" ", motifs)));
             }

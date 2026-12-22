@@ -1,29 +1,45 @@
 package com.odc.backend.controleur;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.odc.backend.dto.LigneParticipantRefusee;
 import com.odc.backend.dto.ParticipantCreationRequete;
 import com.odc.backend.dto.ParticipantReponse;
+import com.odc.backend.dto.ResultatImportationParticipants;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
 import com.odc.backend.service.ServiceComptesParticipants;
+import com.odc.backend.service.ServiceImportationParticipants;
 import com.odc.backend.service.ServiceParticipant;
 import com.odc.backend.service.ServiceParticipant.ResultatInscription;
 
@@ -42,6 +58,78 @@ class ControleurParticipantTest {
     private ServiceParticipant serviceParticipant;
     @MockitoBean
     private ServiceComptesParticipants serviceComptesParticipants;
+    @MockitoBean
+    private ServiceImportationParticipants serviceImportationParticipants;
+
+    @Test
+    void listeDesParticipantsRenvoyeLaPageDemandee() throws Exception {
+        when(serviceParticipant.lister(isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(
+                        new ParticipantReponse(1L, "Kaboré", "Awa", "awa@exemple.com", StatutCompte.ACTIF)),
+                        PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/participants"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].email").value("awa@exemple.com"))
+                .andExpect(jsonPath("$.size").value(20));
+    }
+
+    @Test
+    void importationRenvoyeLeRapport() throws Exception {
+        when(serviceImportationParticipants.importer(any(MultipartFile.class)))
+                .thenReturn(new ResultatImportationParticipants(2, 1,
+                        List.of(new LigneParticipantRefusee(4, "Formation inconnue : X."))));
+
+        mockMvc.perform(multipart("/participants/importation")
+                .file(new MockMultipartFile("fichier", "participants.csv", "text/csv",
+                        "nom;prenom;email;formation;statut\n".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comptesCrees").value(2))
+                .andExpect(jsonPath("$.parcoursAjoutes").value(1))
+                .andExpect(jsonPath("$.lignesRefusees[0].ligne").value(4))
+                .andExpect(jsonPath("$.lignesRefusees[0].motif").value("Formation inconnue : X."));
+    }
+
+    @Test
+    void importationSansFichierRenvoie400() throws Exception {
+        mockMvc.perform(multipart("/participants/importation"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("Le fichier est obligatoire."));
+        verifyNoInteractions(serviceImportationParticipants);
+    }
+
+    @Test
+    void importationAvecUnAutreTypeDeContenuRenvoie415() throws Exception {
+        mockMvc.perform(post("/participants/importation")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value(415))
+                .andExpect(jsonPath("$.message")
+                        .value("Le contenu de la requête doit être au format multipart/form-data."));
+        verifyNoInteractions(serviceImportationParticipants);
+    }
+
+    @Test
+    void importationDUnFichierInvalideOuTropVolumineuxRenvoie400() throws Exception {
+        doThrow(new RequeteInvalideException(
+                "L'en-tête du fichier doit être : nom;prenom;email;formation;statut."))
+                .when(serviceImportationParticipants).importer(any(MultipartFile.class));
+        mockMvc.perform(multipart("/participants/importation")
+                .file(new MockMultipartFile("fichier", "participants.csv", "text/csv", "x".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("L'en-tête du fichier doit être : nom;prenom;email;formation;statut."));
+
+        doThrow(new MaxUploadSizeExceededException(10L * 1024 * 1024))
+                .when(serviceImportationParticipants).importer(any(MultipartFile.class));
+        mockMvc.perform(multipart("/participants/importation")
+                .file(new MockMultipartFile("fichier", "participants.csv", "text/csv", "x".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
+    }
 
     @Test
     void inscriptionDUnNouveauCompteRenvoie201AvecLocation() throws Exception {

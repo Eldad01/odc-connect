@@ -1,6 +1,11 @@
 package com.odc.backend.depot;
 
+import java.util.Collection;
+import java.util.List;
+
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.odc.backend.entite.Parcours;
 
@@ -12,4 +17,16 @@ public interface ParcoursDepot extends JpaRepository<Parcours, Long> {
 
     /** Vrai si ce participant a déjà un parcours dans cette formation (RG 17). */
     boolean existsByParticipantIdAndFormationId(Long participantId, Long formationId);
+
+    /**
+     * Parcours des participants d'un lot, avec leur participant et leur formation
+     * déjà chargés (une seule requête pour l'importation).
+     */
+    @Query("""
+            select p from Parcours p
+            join fetch p.participant
+            join fetch p.formation
+            where p.participant.id in :participantIds
+            """)
+    List<Parcours> findAllByParticipantIds(@Param("participantIds") Collection<Long> participantIds);
 }

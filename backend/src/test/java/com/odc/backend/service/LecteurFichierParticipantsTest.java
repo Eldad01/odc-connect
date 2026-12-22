@@ -58,11 +58,13 @@ class LecteurFichierParticipantsTest {
         assertThat(resultat.lignesRefusees()).isEmpty();
         assertThat(resultat.lignesValides()).hasSize(2);
         LigneParticipantValide awa = resultat.lignesValides().get(0);
+        assertThat(awa.ligne()).isEqualTo(2);
         assertThat(awa.nom()).isEqualTo("Kaboré");
         assertThat(awa.prenom()).isEqualTo("Awa");
         assertThat(awa.email()).isEqualTo("awa@exemple.com");
         assertThat(awa.formation()).isEqualTo("Développement web");
         assertThat(awa.statut()).isEqualTo(StatutParcours.TERMINEE);
+        assertThat(resultat.lignesValides().get(1).ligne()).isEqualTo(3);
         assertThat(resultat.lignesValides().get(1).statut()).isEqualTo(StatutParcours.EN_COURS);
 
         verify(formationDepot, times(1)).findAllByOrderByIntituleAsc();
@@ -204,6 +206,7 @@ class LecteurFichierParticipantsTest {
         ResultatLectureParticipants resultat = lecteur.lire(fichierXlsx(contenu));
 
         assertThat(resultat.lignesValides()).singleElement().satisfies(ligne -> {
+            assertThat(ligne.ligne()).isEqualTo(2);
             assertThat(ligne.nom()).isEqualTo("Kaboré");
             assertThat(ligne.prenom()).isEqualTo("Awa");
             assertThat(ligne.email()).isEqualTo("awa@exemple.com");

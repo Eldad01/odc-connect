@@ -4,6 +4,10 @@ import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +28,9 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
 
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+
 /**
  * Inscription manuelle d'un participant (US 01, RG 02, RG 17).
  * Un nouveau compte est créé au statut INVITATION_ENVOYEE avec un parcours et
@@ -34,6 +41,7 @@ import com.odc.backend.exception.RessourceIntrouvableException;
 public class ServiceParticipant {
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceParticipant.class);
+    static final int TAILLE_MAX_PAGE = 100;
 
     private final UtilisateurDepot utilisateurDepot;
     private final FormationDepot formationDepot;
@@ -58,6 +66,37 @@ public class ServiceParticipant {
 
     /** Résultat de l'inscription : compte créé, ou parcours ajouté à un compte existant. */
     public record ResultatInscription(ParticipantReponse participant, boolean nouveauCompte) {
+    }
+
+    /**
+     * Liste paginée des participants (20 par défaut, 100 au maximum), avec
+     * filtres facultatifs par formation et par statut de compte. Les comptes
+     * administrateurs sont exclus.
+     */
+    @Transactional(readOnly = true)
+    public Page<ParticipantReponse> lister(Long formationId, StatutCompte statut, Pageable pageable) {
+        Pageable pageableLimite = pageable;
+        if (pageable.isPaged() && pageable.getPageSize() > TAILLE_MAX_PAGE) {
+            pageableLimite = PageRequest.of(pageable.getPageNumber(), TAILLE_MAX_PAGE, pageable.getSort());
+        }
+        Specification<Utilisateur> specification = (racine, requete, cb) ->
+                cb.equal(racine.get("role"), Role.PARTICIPANT);
+        if (statut != null) {
+            specification = specification.and((racine, requete, cb) ->
+                    cb.equal(racine.get("statut"), statut));
+        }
+        if (formationId != null) {
+            specification = specification.and((racine, requete, cb) -> {
+                Subquery<Long> sousRequete = requete.subquery(Long.class);
+                Root<Parcours> parcours = sousRequete.from(Parcours.class);
+                sousRequete.select(parcours.get("id"))
+                        .where(cb.equal(parcours.get("participant"), racine),
+                                cb.equal(parcours.get("formation").get("id"), formationId));
+                return cb.exists(sousRequete);
+            });
+        }
+        return utilisateurDepot.findAll(specification, pageableLimite)
+                .map(ParticipantConvertisseur::versReponse);
     }
 
     @Transactional
