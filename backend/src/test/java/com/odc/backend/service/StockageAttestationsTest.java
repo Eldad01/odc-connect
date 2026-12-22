@@ -11,6 +11,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.Resource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -18,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.odc.backend.entite.TypeFichier;
 import com.odc.backend.exception.RequeteInvalideException;
+import com.odc.backend.exception.RessourceIntrouvableException;
 import com.odc.backend.service.StockageAttestations.FichierStocke;
 
 /** Verification du contenu et stockage disque des attestations (US 10, RG 13). */
@@ -175,6 +177,43 @@ class StockageAttestationsTest {
 
         assertThat(voisin).exists();
         Files.deleteIfExists(voisin);
+    }
+
+    @Test
+    void chargeUnFichierDejaEnregistre() throws Exception {
+        StockageAttestations stockage = new StockageAttestations(dossier.toString());
+        byte[] contenu = avecEntete(ENTETE_PDF, 128);
+        FichierStocke stocke = stockage.stocker(new MockMultipartFile("fichier", "attestation.pdf",
+                "application/pdf", contenu));
+
+        Resource fichier = stockage.charger(stocke.emplacement());
+
+        assertThat(fichier.exists()).isTrue();
+        assertThat(fichier.contentLength()).isEqualTo(contenu.length);
+        assertThat(fichier.getContentAsByteArray()).isEqualTo(contenu);
+    }
+
+    @Test
+    void chargerRefuseUnEmplacementVideAbsentOuQuiSortDuDossier() throws Exception {
+        StockageAttestations stockage = new StockageAttestations(dossier.toString());
+        Path voisin = dossier.resolveSibling("fichier-voisin-" + System.nanoTime() + ".pdf");
+        Files.writeString(voisin, "%PDF-1.7");
+        try {
+            assertThatThrownBy(() -> stockage.charger(null))
+                    .isInstanceOf(RessourceIntrouvableException.class)
+                    .hasMessage("Le fichier de l'attestation est introuvable.");
+            assertThatThrownBy(() -> stockage.charger("  "))
+                    .isInstanceOf(RessourceIntrouvableException.class)
+                    .hasMessage("Le fichier de l'attestation est introuvable.");
+            assertThatThrownBy(() -> stockage.charger("fichier-absent.pdf"))
+                    .isInstanceOf(RessourceIntrouvableException.class)
+                    .hasMessage("Le fichier de l'attestation est introuvable.");
+            assertThatThrownBy(() -> stockage.charger("../" + voisin.getFileName()))
+                    .isInstanceOf(RessourceIntrouvableException.class)
+                    .hasMessage("Le fichier de l'attestation est introuvable.");
+        } finally {
+            Files.deleteIfExists(voisin);
+        }
     }
 
     private static byte[] avecEntete(byte[] entete, int taille) {

@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -16,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.odc.backend.entite.TypeFichier;
 import com.odc.backend.exception.RequeteInvalideException;
+import com.odc.backend.exception.RessourceIntrouvableException;
 
 /**
  * Stockage des attestations sur le disque (US 10, RG 13, RG 15).
@@ -119,6 +122,26 @@ public class StockageAttestations {
         } catch (IOException e) {
             journal.warn("Impossible de supprimer le fichier d'attestation {}", emplacement, e);
         }
+    }
+
+    /**
+     * Retrouve le fichier d'une attestation deja enregistree, pour un
+     * telechargement protege (RG 15). Verifie que l'emplacement reste dans le
+     * dossier des attestations et que le fichier existe encore. Leve une
+     * RessourceIntrouvableException (404) sinon.
+     */
+    public Resource charger(String emplacement) {
+        if (emplacement == null || emplacement.isBlank()) {
+            journal.warn("Fichier d'attestation introuvable : emplacement vide");
+            throw new RessourceIntrouvableException("Le fichier de l'attestation est introuvable.");
+        }
+        Path cible = dossier.resolve(emplacement).normalize();
+        if (!cible.startsWith(dossier) || cible.equals(dossier)
+                || !Files.isRegularFile(cible) || !Files.isReadable(cible)) {
+            journal.warn("Fichier d'attestation introuvable ou emplacement invalide");
+            throw new RessourceIntrouvableException("Le fichier de l'attestation est introuvable.");
+        }
+        return new FileSystemResource(cible);
     }
 
     private static TypeFichier detecterType(byte[] contenu) {

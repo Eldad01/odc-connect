@@ -87,11 +87,15 @@ public class GestionnaireErreurs {
         return reponse(HttpStatus.BAD_REQUEST, "Le fichier envoyé est illisible.");
     }
 
-    /** 415 : contenu qui n'est pas multipart/form-data sur l'importation. */
+    /** 415 : contenu qui n'est pas au bon format (multipart ou JSON). */
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ReponseErreur> typeContenuRefuse(HttpMediaTypeNotSupportedException e) {
+    public ResponseEntity<ReponseErreur> typeContenuRefuse(HttpMediaTypeNotSupportedException e,
+            HttpServletRequest requete) {
+        String uri = requete == null ? null : requete.getRequestURI();
+        boolean json = uri != null && uri.startsWith("/periodes/");
         return reponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                "Le contenu de la requête doit être au format multipart/form-data.");
+                json ? "Le contenu de la requête doit être au format JSON."
+                        : "Le contenu de la requête doit être au format multipart/form-data.");
     }
 
     /** 404 : adresse inconnue. */
