@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.odc.backend.entite.Jeton;
+import com.odc.backend.entite.TypeJeton;
+import com.odc.backend.entite.Utilisateur;
 
 /**
  * Accès à la table jeton. Chacun y ajoute les requêtes dont il a besoin pour sa
@@ -17,6 +19,19 @@ import com.odc.backend.entite.Jeton;
 public interface JetonDepot extends JpaRepository<Jeton, Long> {
 
     Optional<Jeton> findByValeurHachee(String valeurHachee);
+
+    /**
+     * Marque un jeton comme utilisé s'il ne l'est pas encore. Renvoie 0 si une
+     * autre requête l'a utilisé juste avant (usage unique garanti par la base).
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update Jeton j set j.utilise = true where j.id = :id and j.utilise = false")
+    int marquerUtilise(@Param("id") Long id);
+
+    /** Rend inutilisables, en une requête, tous les jetons d'un type pour cet utilisateur. */
+    @Modifying(flushAutomatically = true)
+    @Query("update Jeton j set j.utilise = true where j.utilisateur = :utilisateur and j.type = :type and j.utilise = false")
+    int invaliderJetons(@Param("utilisateur") Utilisateur utilisateur, @Param("type") TypeJeton type);
 
     /**
      * Supprime les jetons déjà utilisés ou expirés (nettoyage quotidien, section
