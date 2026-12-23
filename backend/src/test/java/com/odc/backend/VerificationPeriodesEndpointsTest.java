@@ -474,6 +474,35 @@ class VerificationPeriodesEndpointsTest {
     }
 
     @Test
+    void telechargerUneAttestationDontLEmplacementSortDuDossierRenvoie404SansDivulguerLeFichier()
+            throws Exception {
+        admin();
+        Utilisateur awa = participant("awa@exemple.com");
+        Formation web = formation("Développement web");
+        Parcours parcours = new Parcours(awa, web);
+        PeriodeParcours periode = ajouterPeriode(parcours, StatutParcours.TERMINEE,
+                LocalDate.of(2025, 1, 6), LocalDate.of(2025, 6, 30), StatutVerification.EN_ATTENTE, null);
+        parcoursDepot.saveAndFlush(parcours);
+
+        String nomVoisin = "secret-voisin-" + UUID.randomUUID() + ".pdf";
+        Path voisin = DOSSIER_ATTESTATIONS.resolveSibling(nomVoisin);
+        byte[] secret = "SECRET-A-NE-PAS-DIVULGUER".getBytes(StandardCharsets.UTF_8);
+        Files.write(voisin, secret);
+        try {
+            attestationDepot.saveAndFlush(new Attestation(periode, "secret.pdf", TypeFichier.PDF,
+                    secret.length, "../" + nomVoisin));
+
+            mockMvc.perform(get("/periodes/" + periode.getId() + "/attestation")
+                    .with(participantConnecte("admin@odc.bf")))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value(404))
+                    .andExpect(jsonPath("$.message").value("Le fichier de l'attestation est introuvable."));
+        } finally {
+            Files.deleteIfExists(voisin);
+        }
+    }
+
+    @Test
     void telechargerUneAttestationInexistanteOuUnFichierManquantRenvoie404() throws Exception {
         admin();
         Utilisateur awa = participant("awa@exemple.com");
