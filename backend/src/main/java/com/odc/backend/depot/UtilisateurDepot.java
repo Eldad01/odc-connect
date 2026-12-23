@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.odc.backend.entite.Role;
 import com.odc.backend.entite.Utilisateur;
 
 /**
@@ -40,6 +41,9 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
     Optional<Utilisateur> findByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCase(String email);
+
+    /** Vrai s'il existe au moins un compte de ce rôle (premier administrateur au démarrage). */
+    boolean existsByRole(Role role);
 
     /**
      * Comptes existants pour une liste d'adresses (déjà en minuscules), en une
