@@ -13,8 +13,8 @@ import com.odc.backend.exception.RessourceIntrouvableException;
 /**
  * Retrouve l'utilisateur connecté à partir du Principal (son adresse e-mail),
  * en attendant la sécurité d'Isabel. Sert aux vérifications des formations
- * déclarées (US 10) : accès ADMIN, et téléchargement d'attestation réservé au
- * propriétaire ou à un administrateur (RG 15).
+ * déclarées (US 10) et à l'espace du participant (/moi/**) : notifications,
+ * favoris et candidatures.
  */
 @Service
 public class ServiceUtilisateurConnecte {
@@ -34,6 +34,19 @@ public class ServiceUtilisateurConnecte {
         if (utilisateur.getRole() != Role.ADMIN) {
             throw new AccesRefuseException(
                     "Accès refusé : cette action est réservée à un administrateur.");
+        }
+        return utilisateur;
+    }
+
+    /**
+     * Exige un participant connecté : 404 s'il est absent ou inconnu, 403 si
+     * le compte connecté n'a pas le rôle PARTICIPANT.
+     */
+    public Utilisateur participant(Principal principal) {
+        Utilisateur utilisateur = charger(principal, "Participant connecté introuvable.");
+        if (utilisateur.getRole() != Role.PARTICIPANT) {
+            throw new AccesRefuseException(
+                    "Accès refusé : cette action est réservée à un participant.");
         }
         return utilisateur;
     }
