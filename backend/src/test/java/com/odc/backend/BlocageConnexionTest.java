@@ -24,7 +24,7 @@ import com.odc.backend.entite.Utilisateur;
 
 import jakarta.persistence.EntityManager;
 
-/** Blocage du compte après 5 échecs de connexion (tâche 6, section 4.2) avec PostgreSQL. */
+/** Blocage du compte après 5 échecs de connexion en 15 minutes (tâche 6, section 4.2, V3) avec PostgreSQL. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -89,6 +89,28 @@ class BlocageConnexionTest {
         Utilisateur apres = utilisateurDepot.findById(awa.getId()).orElseThrow();
         assertThat(apres.getNombreEchecs()).isZero();
         assertThat(apres.getBloqueJusqua()).isNull();
+    }
+
+    @Test
+    void unCinquiemeEchecPlusDe15MinutesApresLePremierNeBloquePas() throws Exception {
+        Utilisateur awa = compte();
+        for (int i = 1; i <= 4; i++) {
+            mockMvc.perform(connexion("Faux" + i + "xxxxx")).andExpect(status().isUnauthorized());
+        }
+        // Le premier échec (colonne date_premier_echec de la V3) date de 16 minutes
+        jdbc.update("update utilisateur set date_premier_echec = now() - interval '16 minutes' where id = ?",
+                awa.getId());
+        entityManager.clear();
+
+        mockMvc.perform(connexion("Faux5xxxxx"))
+                .andExpect(status().isUnauthorized());
+
+        entityManager.flush();
+        entityManager.clear();
+        Utilisateur apres = utilisateurDepot.findById(awa.getId()).orElseThrow();
+        assertThat(apres.getBloqueJusqua()).isNull();
+        assertThat(apres.getNombreEchecs()).isEqualTo(1);
+        assertThat(apres.getDatePremierEchec()).isNotNull();
     }
 
     @Test

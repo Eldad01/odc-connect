@@ -154,6 +154,7 @@ public class ServiceMotDePasse {
     private void changerMotDePasse(Utilisateur utilisateur, String motDePasse) {
         utilisateur.setMotDePasse(encodeurMotDePasse.encode(motDePasse));
         utilisateur.setNombreEchecs(0);
+        utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(null);
     }
 

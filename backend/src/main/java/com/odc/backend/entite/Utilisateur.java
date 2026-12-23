@@ -49,6 +49,13 @@ public class Utilisateur {
     @Column(name = "nombre_echecs", nullable = false)
     private int nombreEchecs;
 
+    /**
+     * Heure du premier échec de la série en cours (V3) : les échecs ne comptent
+     * que dans les 15 minutes qui suivent. Vide s'il n'y a aucun échec à compter.
+     */
+    @Column(name = "date_premier_echec")
+    private LocalDateTime datePremierEchec;
+
     /** Fin du blocage après 5 échecs ; vide si le compte n'est pas bloqué. */
     @Column(name = "bloque_jusqua")
     private LocalDateTime bloqueJusqua;
@@ -137,6 +144,14 @@ public class Utilisateur {
 
     public void setNombreEchecs(int nombreEchecs) {
         this.nombreEchecs = nombreEchecs;
+    }
+
+    public LocalDateTime getDatePremierEchec() {
+        return datePremierEchec;
+    }
+
+    public void setDatePremierEchec(LocalDateTime datePremierEchec) {
+        this.datePremierEchec = datePremierEchec;
     }
 
     public LocalDateTime getBloqueJusqua() {

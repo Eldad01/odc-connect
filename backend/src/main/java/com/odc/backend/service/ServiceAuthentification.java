@@ -27,8 +27,8 @@ import com.odc.backend.securite.ServiceJetonAcces;
 /**
  * Connexion, renouvellement de la session et déconnexion (section 4.2, RG 01, RG 04).
  * <ul>
- * <li>Après 5 échecs de connexion, le compte est bloqué 15 minutes ; une connexion
- * réussie remet le compteur à zéro.</li>
+ * <li>Après 5 échecs de connexion en 15 minutes, le compte est bloqué 15 minutes ;
+ * une connexion réussie remet le compteur et la date du premier échec à zéro.</li>
  * <li>Jeton d'accès JWT de 15 minutes, renvoyé dans le corps de la réponse.</li>
  * <li>Jeton de renouvellement de 7 jours (type RAFRAICHISSEMENT), à usage unique :
  * il est remplacé à chaque renouvellement. Le contrôleur le place dans un cookie.</li>
@@ -43,8 +43,9 @@ public class ServiceAuthentification {
     static final String MESSAGE_COMPTE_BLOQUE = "Compte bloqué pendant 15 minutes après 5 échecs de connexion. "
             + "Réessayez plus tard ou utilisez « Mot de passe oublié ».";
 
-    /** Section 4.2 : 5 échecs bloquent le compte pendant 15 minutes. */
+    /** Section 4.2 : 5 échecs en 15 minutes bloquent le compte pendant 15 minutes. */
     static final int ECHECS_AVANT_BLOCAGE = 5;
+    static final Duration FENETRE_ECHECS = Duration.ofMinutes(15);
     static final Duration DUREE_BLOCAGE = Duration.ofMinutes(15);
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceAuthentification.class);
@@ -106,8 +107,9 @@ public class ServiceAuthentification {
             throw new AccesRefuseException(MESSAGE_COMPTE_INACTIF);
         }
 
-        // Connexion réussie : le compteur d'échecs repart de zéro
+        // Connexion réussie : le compteur et la date du premier échec repartent de zéro
         utilisateur.setNombreEchecs(0);
+        utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(null);
         journal.info("Connexion réussie : utilisateur id {}", utilisateur.getId());
         return ouvrirSession(utilisateur);
@@ -147,16 +149,31 @@ public class ServiceAuthentification {
     }
 
     /**
-     * Compte un échec. Au 5e échec consécutif, le compte est bloqué 15 minutes et
-     * le compteur repart de zéro pour la fin du blocage.
+     * Compte un échec de connexion.
+     * <ul>
+     * <li>Premier échec, ou premier échec enregistré il y a plus de 15 minutes :
+     * le compteur repart à 1 et la date du premier échec prend l'heure actuelle.</li>
+     * <li>5e échec dans les 15 minutes : le compte est bloqué 15 minutes, et le
+     * compteur et la date repartent de zéro pour la fin du blocage.</li>
+     * </ul>
      */
     private void enregistrerEchec(Utilisateur utilisateur, LocalDateTime maintenant) {
+        LocalDateTime premierEchec = utilisateur.getDatePremierEchec();
+        boolean nouvelleSerie = premierEchec == null || utilisateur.getNombreEchecs() == 0
+                || maintenant.isAfter(premierEchec.plus(FENETRE_ECHECS));
+        if (nouvelleSerie) {
+            utilisateur.setNombreEchecs(1);
+            utilisateur.setDatePremierEchec(maintenant);
+            return;
+        }
+
         int echecs = utilisateur.getNombreEchecs() + 1;
         if (echecs < ECHECS_AVANT_BLOCAGE) {
             utilisateur.setNombreEchecs(echecs);
             return;
         }
         utilisateur.setNombreEchecs(0);
+        utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(maintenant.plus(DUREE_BLOCAGE));
         journal.warn("Compte bloqué {} minutes après {} échecs de connexion : utilisateur id {}",
                 DUREE_BLOCAGE.toMinutes(), ECHECS_AVANT_BLOCAGE, utilisateur.getId());
