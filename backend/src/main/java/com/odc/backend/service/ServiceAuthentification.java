@@ -1,6 +1,9 @@
 package com.odc.backend.service;
 
 import java.security.Principal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +18,7 @@ import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.TypeJeton;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
+import com.odc.backend.exception.CompteBloqueException;
 import com.odc.backend.exception.ConnexionRefuseeException;
 import com.odc.backend.exception.LienExpireException;
 import com.odc.backend.exception.RequeteInvalideException;
@@ -23,6 +27,8 @@ import com.odc.backend.securite.ServiceJetonAcces;
 /**
  * Connexion, renouvellement de la session et déconnexion (section 4.2, RG 01, RG 04).
  * <ul>
+ * <li>Après 5 échecs de connexion, le compte est bloqué 15 minutes ; une connexion
+ * réussie remet le compteur à zéro.</li>
  * <li>Jeton d'accès JWT de 15 minutes, renvoyé dans le corps de la réponse.</li>
  * <li>Jeton de renouvellement de 7 jours (type RAFRAICHISSEMENT), à usage unique :
  * il est remplacé à chaque renouvellement. Le contrôleur le place dans un cookie.</li>
@@ -34,6 +40,12 @@ public class ServiceAuthentification {
     static final String MESSAGE_IDENTIFIANTS = "Adresse e-mail ou mot de passe incorrect.";
     static final String MESSAGE_SESSION = "Votre session a expiré : reconnectez-vous.";
     static final String MESSAGE_COMPTE_INACTIF = "Votre compte n'est pas actif. Contactez un administrateur.";
+    static final String MESSAGE_COMPTE_BLOQUE = "Compte bloqué pendant 15 minutes après 5 échecs de connexion. "
+            + "Réessayez plus tard ou utilisez « Mot de passe oublié ».";
+
+    /** Section 4.2 : 5 échecs bloquent le compte pendant 15 minutes. */
+    static final int ECHECS_AVANT_BLOCAGE = 5;
+    static final Duration DUREE_BLOCAGE = Duration.ofMinutes(15);
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceAuthentification.class);
 
@@ -46,6 +58,7 @@ public class ServiceAuthentification {
     private final ServiceJeton serviceJeton;
     private final ServiceJetonAcces serviceJetonAcces;
     private final ServiceUtilisateurConnecte serviceUtilisateurConnecte;
+    private final Clock horloge;
 
     /**
      * Empreinte BCrypt sans compte associé : elle est vérifiée quand l'adresse est
@@ -57,31 +70,45 @@ public class ServiceAuthentification {
             PasswordEncoder encodeurMotDePasse,
             ServiceJeton serviceJeton,
             ServiceJetonAcces serviceJetonAcces,
-            ServiceUtilisateurConnecte serviceUtilisateurConnecte) {
+            ServiceUtilisateurConnecte serviceUtilisateurConnecte,
+            Clock horloge) {
         this.utilisateurDepot = utilisateurDepot;
         this.encodeurMotDePasse = encodeurMotDePasse;
         this.serviceJeton = serviceJeton;
         this.serviceJetonAcces = serviceJetonAcces;
         this.serviceUtilisateurConnecte = serviceUtilisateurConnecte;
+        this.horloge = horloge;
         this.empreinteFactice = encodeurMotDePasse.encode("mot-de-passe-factice-odc");
     }
 
     /**
      * Vérifie l'adresse et le mot de passe (BCrypt). Même message d'erreur si
      * l'adresse est inconnue ou si le mot de passe est faux. Seul un compte ACTIF
-     * peut se connecter.
+     * peut se connecter. Un compte bloqué est refusé avant de regarder le mot de
+     * passe : la réponse ne dit pas s'il était juste.
+     * noRollbackFor : l'échec compté doit rester enregistré malgré l'erreur renvoyée.
      */
-    @Transactional
+    @Transactional(noRollbackFor = { ConnexionRefuseeException.class, CompteBloqueException.class })
     public SessionOuverte connecter(ConnexionRequete requete) {
         Utilisateur utilisateur = utilisateurDepot.findByEmailIgnoreCase(requete.email().trim()).orElse(null);
+        LocalDateTime maintenant = LocalDateTime.now(horloge);
 
+        if (utilisateur != null && estBloque(utilisateur, maintenant)) {
+            throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
+        }
         if (!motDePasseCorrect(utilisateur, requete.motDePasse())) {
+            if (utilisateur != null) {
+                enregistrerEchec(utilisateur, maintenant);
+            }
             throw new ConnexionRefuseeException(MESSAGE_IDENTIFIANTS);
         }
         if (utilisateur.getStatut() != StatutCompte.ACTIF) {
             throw new AccesRefuseException(MESSAGE_COMPTE_INACTIF);
         }
 
+        // Connexion réussie : le compteur d'échecs repart de zéro
+        utilisateur.setNombreEchecs(0);
+        utilisateur.setBloqueJusqua(null);
         journal.info("Connexion réussie : utilisateur id {}", utilisateur.getId());
         return ouvrirSession(utilisateur);
     }
@@ -113,6 +140,27 @@ public class ServiceAuthentification {
         Utilisateur utilisateur = serviceUtilisateurConnecte.utilisateur(principal);
         serviceJeton.invaliderJetons(utilisateur, TypeJeton.RAFRAICHISSEMENT);
         journal.info("Déconnexion : utilisateur id {}", utilisateur.getId());
+    }
+
+    private static boolean estBloque(Utilisateur utilisateur, LocalDateTime maintenant) {
+        return utilisateur.getBloqueJusqua() != null && utilisateur.getBloqueJusqua().isAfter(maintenant);
+    }
+
+    /**
+     * Compte un échec. Au 5e échec consécutif, le compte est bloqué 15 minutes et
+     * le compteur repart de zéro pour la fin du blocage.
+     */
+    private void enregistrerEchec(Utilisateur utilisateur, LocalDateTime maintenant) {
+        int echecs = utilisateur.getNombreEchecs() + 1;
+        if (echecs < ECHECS_AVANT_BLOCAGE) {
+            utilisateur.setNombreEchecs(echecs);
+            return;
+        }
+        utilisateur.setNombreEchecs(0);
+        utilisateur.setBloqueJusqua(maintenant.plus(DUREE_BLOCAGE));
+        journal.warn("Compte bloqué {} minutes après {} échecs de connexion : utilisateur id {}",
+                DUREE_BLOCAGE.toMinutes(), ECHECS_AVANT_BLOCAGE, utilisateur.getId());
+        throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
     }
 
     private boolean motDePasseCorrect(Utilisateur utilisateur, String motDePasse) {

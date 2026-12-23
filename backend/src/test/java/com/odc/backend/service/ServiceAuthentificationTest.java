@@ -9,6 +9,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.security.Principal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,15 +31,20 @@ import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.TypeJeton;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
+import com.odc.backend.exception.CompteBloqueException;
 import com.odc.backend.exception.ConnexionRefuseeException;
 import com.odc.backend.exception.LienExpireException;
 import com.odc.backend.securite.ServiceJetonAcces;
 import com.odc.backend.service.ServiceAuthentification.SessionOuverte;
 
-/** Tests unitaires de la connexion, du renouvellement et de la déconnexion (tâche 3). */
+/** Tests unitaires de la connexion, du renouvellement, de la déconnexion (tâche 3) et du blocage (tâche 6). */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class ServiceAuthentificationTest {
+
+    /** Heure fixe des tests : le 1er décembre 2026 à 10 h. */
+    private static final Clock HORLOGE = Clock.fixed(Instant.parse("2026-12-01T10:00:00Z"), ZoneOffset.UTC);
+    private static final LocalDateTime MAINTENANT = LocalDateTime.of(2026, 12, 1, 10, 0);
 
     @Mock
     private UtilisateurDepot utilisateurDepot;
@@ -57,7 +66,7 @@ class ServiceAuthentificationTest {
         when(serviceJetonAcces.creer(any())).thenReturn("jeton-acces");
         when(serviceJeton.creerJeton(any(), any())).thenReturn("jeton-renouvellement");
         service = new ServiceAuthentification(utilisateurDepot, encodeur, serviceJeton, serviceJetonAcces,
-                serviceUtilisateurConnecte);
+                serviceUtilisateurConnecte, HORLOGE);
     }
 
     // ---------- Connexion ----------
@@ -106,6 +115,58 @@ class ServiceAuthentificationTest {
         assertThatThrownBy(() -> service.connecter(new ConnexionRequete("awa@exemple.com", "BonMotDePasse1")))
                 .isInstanceOf(ConnexionRefuseeException.class)
                 .hasMessage(ServiceAuthentification.MESSAGE_IDENTIFIANTS);
+    }
+
+    // ---------- Blocage après 5 échecs (tâche 6) ----------
+
+    @Test
+    void auCinquiemeEchecLeCompteEstBloque15Minutes() {
+        Utilisateur awa = compte(StatutCompte.ACTIF, "empreinte-awa");
+        ConnexionRequete mauvaise = new ConnexionRequete("awa@exemple.com", "Faux12345");
+
+        for (int i = 1; i <= 4; i++) {
+            assertThatThrownBy(() -> service.connecter(mauvaise)).isInstanceOf(ConnexionRefuseeException.class);
+        }
+        assertThat(awa.getNombreEchecs()).isEqualTo(4);
+        assertThat(awa.getBloqueJusqua()).isNull();
+
+        assertThatThrownBy(() -> service.connecter(mauvaise))
+                .isInstanceOf(CompteBloqueException.class)
+                .hasMessage(ServiceAuthentification.MESSAGE_COMPTE_BLOQUE);
+        assertThat(awa.getBloqueJusqua()).isEqualTo(MAINTENANT.plusMinutes(15));
+    }
+
+    @Test
+    void pendantLeBlocageMemeLeBonMotDePasseEstRefuseSansLeVerifier() {
+        Utilisateur awa = compte(StatutCompte.ACTIF, "empreinte-awa");
+        awa.setBloqueJusqua(MAINTENANT.plusMinutes(10));
+
+        assertThatThrownBy(() -> service.connecter(new ConnexionRequete("awa@exemple.com", "BonMotDePasse1")))
+                .isInstanceOf(CompteBloqueException.class)
+                .hasMessage(ServiceAuthentification.MESSAGE_COMPTE_BLOQUE);
+        verify(encodeur, never()).matches("BonMotDePasse1", "empreinte-awa");
+    }
+
+    @Test
+    void apres15MinutesLaConnexionRedevientPossibleEtRemetLeCompteurAZero() {
+        Utilisateur awa = compte(StatutCompte.ACTIF, "empreinte-awa");
+        awa.setBloqueJusqua(MAINTENANT.minusSeconds(1));
+        awa.setNombreEchecs(2);
+
+        service.connecter(new ConnexionRequete("awa@exemple.com", "BonMotDePasse1"));
+
+        assertThat(awa.getNombreEchecs()).isZero();
+        assertThat(awa.getBloqueJusqua()).isNull();
+    }
+
+    @Test
+    void uneConnexionReussieRemetLeCompteurAZero() {
+        Utilisateur awa = compte(StatutCompte.ACTIF, "empreinte-awa");
+        awa.setNombreEchecs(3);
+
+        service.connecter(new ConnexionRequete("awa@exemple.com", "BonMotDePasse1"));
+
+        assertThat(awa.getNombreEchecs()).isZero();
     }
 
     // ---------- Renouvellement ----------
