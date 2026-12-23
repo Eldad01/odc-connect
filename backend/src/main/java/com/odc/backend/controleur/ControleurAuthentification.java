@@ -14,13 +14,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.odc.backend.dto.ConnexionRequete;
 import com.odc.backend.dto.JetonAccesReponse;
+import com.odc.backend.dto.MessageReponse;
+import com.odc.backend.dto.MotDePasseRequete;
 import com.odc.backend.service.ServiceAuthentification;
+import com.odc.backend.service.ServiceMotDePasse;
 import com.odc.backend.service.ServiceAuthentification.SessionOuverte;
 
 import jakarta.validation.Valid;
 
 /**
- * Endpoints /auth : connexion, renouvellement et déconnexion (section 4.2).
+ * Endpoints /auth : connexion, renouvellement, déconnexion (section 4.2)
+ * et activation du compte (US 01).
  * Le jeton de renouvellement voyage dans un cookie HttpOnly, Secure, SameSite=Strict :
  * le JavaScript du front ne peut pas le lire, le navigateur l'envoie tout seul.
  */
@@ -34,9 +38,12 @@ public class ControleurAuthentification {
     private static final Duration DUREE_COOKIE = Duration.ofDays(7);
 
     private final ServiceAuthentification serviceAuthentification;
+    private final ServiceMotDePasse serviceMotDePasse;
 
-    public ControleurAuthentification(ServiceAuthentification serviceAuthentification) {
+    public ControleurAuthentification(ServiceAuthentification serviceAuthentification,
+            ServiceMotDePasse serviceMotDePasse) {
         this.serviceAuthentification = serviceAuthentification;
+        this.serviceMotDePasse = serviceMotDePasse;
     }
 
     /** Public : vérifie l'adresse et le mot de passe d'un compte actif. */
@@ -59,6 +66,12 @@ public class ControleurAuthentification {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
                 .build();
+    }
+
+    /** Public : crée le mot de passe et active le compte avec le lien de l'invitation (US 01). */
+    @PostMapping("/activation")
+    public MessageReponse activer(@Valid @RequestBody MotDePasseRequete requete) {
+        return serviceMotDePasse.activer(requete);
     }
 
     private static ResponseEntity<JetonAccesReponse> reponseSession(SessionOuverte session) {
