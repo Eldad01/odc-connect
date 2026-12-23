@@ -55,7 +55,7 @@ import com.odc.backend.entite.Utilisateur;
  * dossier temporaire pour ne rien ecrire dans le depot.
  */
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @Import(TestcontainersConfiguration.class)
 @Transactional
 class ParcoursEndpointsTest {

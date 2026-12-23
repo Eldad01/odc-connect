@@ -8,6 +8,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -24,7 +26,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Gestionnaire d'erreurs centralisé : toutes les erreurs sortent au même format JSON.
- * Isabel y ajoutera le cas AccessDeniedException (403) avec la sécurité.
+ * Les erreurs 401 et 403 de Spring Security y arrivent aussi (GestionnaireErreursSecurite).
  */
 @RestControllerAdvice
 public class GestionnaireErreurs {
@@ -96,6 +98,19 @@ public class GestionnaireErreurs {
         return reponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 json ? "Le contenu de la requête doit être au format JSON."
                         : "Le contenu de la requête doit être au format multipart/form-data.");
+    }
+
+    /** 401 : utilisateur non connecté (jeton d'accès absent, invalide ou expiré). */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ReponseErreur> nonConnecte(AuthenticationException e) {
+        return reponse(HttpStatus.UNAUTHORIZED,
+                "Vous devez être connecté : jeton d'accès absent, invalide ou expiré.");
+    }
+
+    /** 403 : utilisateur connecté sans le droit demandé (rôle, @PreAuthorize). */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ReponseErreur> accesRefuse(AccessDeniedException e) {
+        return reponse(HttpStatus.FORBIDDEN, "Accès refusé : vous n'avez pas le droit d'effectuer cette action.");
     }
 
     /** 404 : adresse inconnue. */

@@ -53,7 +53,7 @@ import com.odc.backend.service.ServiceJeton;
  * les jetons créés et les liens envoyés.
  */
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @Import(TestcontainersConfiguration.class)
 @Transactional
 class ParticipantEndpointsTest {
