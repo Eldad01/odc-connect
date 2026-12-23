@@ -15,16 +15,17 @@ import org.springframework.web.bind.annotation.RestController;
 import com.odc.backend.dto.ConnexionRequete;
 import com.odc.backend.dto.JetonAccesReponse;
 import com.odc.backend.dto.MessageReponse;
+import com.odc.backend.dto.MotDePasseOublieRequete;
 import com.odc.backend.dto.MotDePasseRequete;
 import com.odc.backend.service.ServiceAuthentification;
-import com.odc.backend.service.ServiceMotDePasse;
 import com.odc.backend.service.ServiceAuthentification.SessionOuverte;
+import com.odc.backend.service.ServiceMotDePasse;
 
 import jakarta.validation.Valid;
 
 /**
  * Endpoints /auth : connexion, renouvellement, déconnexion (section 4.2)
- * et activation du compte (US 01).
+ * activation du compte (US 01) et mot de passe oublié (US 07).
  * Le jeton de renouvellement voyage dans un cookie HttpOnly, Secure, SameSite=Strict :
  * le JavaScript du front ne peut pas le lire, le navigateur l'envoie tout seul.
  */
@@ -72,6 +73,18 @@ public class ControleurAuthentification {
     @PostMapping("/activation")
     public MessageReponse activer(@Valid @RequestBody MotDePasseRequete requete) {
         return serviceMotDePasse.activer(requete);
+    }
+
+    /** Public : envoie un lien de réinitialisation ; réponse identique que l'adresse existe ou non (US 07). */
+    @PostMapping("/mot-de-passe-oublie")
+    public MessageReponse demanderReinitialisation(@Valid @RequestBody MotDePasseOublieRequete requete) {
+        return serviceMotDePasse.demanderReinitialisation(requete.email());
+    }
+
+    /** Public : enregistre le nouveau mot de passe avec le lien reçu par e-mail (US 07). */
+    @PostMapping("/nouveau-mot-de-passe")
+    public MessageReponse reinitialiser(@Valid @RequestBody MotDePasseRequete requete) {
+        return serviceMotDePasse.reinitialiser(requete);
     }
 
     private static ResponseEntity<JetonAccesReponse> reponseSession(SessionOuverte session) {

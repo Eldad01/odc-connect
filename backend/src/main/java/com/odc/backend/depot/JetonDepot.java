@@ -28,6 +28,13 @@ public interface JetonDepot extends JpaRepository<Jeton, Long> {
     @Query("update Jeton j set j.utilise = true where j.id = :id and j.utilise = false")
     int marquerUtilise(@Param("id") Long id);
 
+    /**
+     * Nombre de jetons d'un type dont la date d'expiration est après cette date.
+     * Pour REINITIALISATION (1 heure), cela compte les demandes de la dernière heure (RG 10).
+     */
+    long countByUtilisateurAndTypeAndDateExpirationAfter(Utilisateur utilisateur, TypeJeton type,
+            LocalDateTime date);
+
     /** Rend inutilisables, en une requête, tous les jetons d'un type pour cet utilisateur. */
     @Modifying(flushAutomatically = true)
     @Query("update Jeton j set j.utilise = true where j.utilisateur = :utilisateur and j.type = :type and j.utilise = false")

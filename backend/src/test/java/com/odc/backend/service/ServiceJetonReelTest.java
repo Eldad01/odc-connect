@@ -3,6 +3,7 @@ package com.odc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -166,7 +167,7 @@ class ServiceJetonReelTest {
 
     private Jeton jetonEnregistre() {
         ArgumentCaptor<Jeton> capture = ArgumentCaptor.forClass(Jeton.class);
-        verify(jetonDepot, org.mockito.Mockito.atLeastOnce()).save(capture.capture());
+        verify(jetonDepot, atLeastOnce()).save(capture.capture());
         return capture.getValue();
     }
 
