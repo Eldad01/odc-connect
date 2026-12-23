@@ -62,7 +62,7 @@ import com.odc.backend.service.ServiceEmail;
  * fichiers d'attestation vont dans un dossier temporaire.
  */
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @Import(TestcontainersConfiguration.class)
 @Transactional
 class VerificationPeriodesEndpointsTest {
