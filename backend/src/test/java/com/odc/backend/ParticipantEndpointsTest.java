@@ -410,6 +410,65 @@ class ParticipantEndpointsTest {
     }
 
     @Test
+    void importationDUnFichierProcheDeCinqMoSansErreurMemoireEtEnTempsRaisonnable() throws Exception {
+        // Formation au nom long (150 caracteres, limite de la colonne) pour
+        // atteindre pres de 5 Mo avec un nombre de comptes raisonnable en test.
+        String intituleLong = "Formation " + "a".repeat(140);
+        Formation formationLongue = formation(intituleLong);
+        when(serviceJeton.creerJeton(any(Utilisateur.class), eq(TypeJeton.ACTIVATION)))
+                .thenReturn("jeton-activation");
+
+        String nom = "Nom" + "x".repeat(97);
+        String prenom = "Prenom" + "y".repeat(94);
+        String finEmail = "." + "z".repeat(215) + "@exemple.com";
+        // Marge de 2500 caracteres pour absorber la derniere ligne refusee (~2000)
+        // sans depasser 5 Mio.
+        int tailleCible = 5 * 1024 * 1024 - 2500;
+        StringBuilder contenu = new StringBuilder(tailleCible + 2200);
+        contenu.append("nom;prenom;email;formation;statut\n");
+        int comptesValides = 5000;
+        for (int i = 1; i <= comptesValides; i++) {
+            ajouterLigneParticipant(contenu, nom, prenom, emailLong(i, finEmail), intituleLong, "EN_COURS");
+            contenu.append('\n');
+        }
+        int lignesRefusees = 0;
+        while (contenu.length() < tailleCible) {
+            lignesRefusees++;
+            ajouterLigneParticipant(contenu, nom, prenom, emailLong(comptesValides + lignesRefusees, finEmail),
+                    intituleLong, "EN_COURS");
+            contenu.append(';').append("x".repeat(1400)).append('\n');
+        }
+        byte[] octets = contenu.toString().getBytes(StandardCharsets.UTF_8);
+        assertThat(octets.length)
+                .as("taille du fichier d'importation (octets)")
+                .isBetween(5_000_000, 5 * 1024 * 1024);
+        assertThat(lignesRefusees).isPositive();
+        long comptesAvant = utilisateurDepot.count();
+        long parcoursAvant = parcoursDepot.count();
+
+        long debut = System.nanoTime();
+        mockMvc.perform(multipart("/participants/importation")
+                .file(new MockMultipartFile("fichier", "gros-import.csv", "text/csv", octets)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comptesCrees").value(comptesValides))
+                .andExpect(jsonPath("$.parcoursAjoutes").value(0))
+                .andExpect(jsonPath("$.lignesRefusees.length()").value(lignesRefusees))
+                .andExpect(jsonPath("$.lignesRefusees[0].ligne").value(comptesValides + 2))
+                .andExpect(jsonPath("$.lignesRefusees[0].motif").value("La ligne contient trop de colonnes."));
+        long dureeMs = (System.nanoTime() - debut) / 1_000_000;
+
+        assertThat(dureeMs)
+                .as("durée d'importation d'un fichier de %d lignes (ms)",
+                        comptesValides + lignesRefusees)
+                .isLessThan(60_000L);
+        assertThat(utilisateurDepot.count()).isEqualTo(comptesAvant + comptesValides);
+        assertThat(parcoursDepot.count()).isEqualTo(parcoursAvant + comptesValides);
+        assertThat(parcoursDepot.findByParticipantIdAndFormationId(
+                utilisateurDepot.findByEmailIgnoreCase(emailLong(1, finEmail)).orElseThrow().getId(),
+                formationLongue.getId())).isPresent();
+    }
+
+    @Test
     void fichierImporteDeuxFoisNeCreeAucunDoublon() throws Exception {
         Formation web = formation("Développement web");
         when(serviceJeton.creerJeton(any(Utilisateur.class), eq(TypeJeton.ACTIVATION)))
@@ -534,6 +593,19 @@ class ParticipantEndpointsTest {
     }
 
     // ---------- Outils ----------
+
+    private static String emailLong(int numero, String finEmail) {
+        return "p" + String.format("%06d", numero) + finEmail;
+    }
+
+    private static void ajouterLigneParticipant(StringBuilder contenu, String nom, String prenom,
+            String email, String formation, String statut) {
+        contenu.append(nom).append(';')
+                .append(prenom).append(';')
+                .append(email).append(';')
+                .append(formation).append(';')
+                .append(statut);
+    }
 
     private String csvDeParticipants(String intituleFormation, int nombre) {
         StringBuilder contenu = new StringBuilder("nom;prenom;email;formation;statut\n");
