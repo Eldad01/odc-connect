@@ -96,7 +96,7 @@ public class ServiceParcours {
     }
 
     /**
-     * Declare une formation suivie avec une attestation PDF, JPG ou PNG de 5 Mo
+     * Declare une formation suivie avec une attestation PDF, JPG ou PNG de 10 Mo
      * au maximum. Formation nouvelle : cree le parcours et sa premiere periode ;
      * formation deja suivie : ajoute une periode au parcours existant. La periode
      * reste EN_ATTENTE (RG 13). 409 si les dates chevauchent une periode du

@@ -36,7 +36,8 @@ import com.odc.backend.exception.RequeteInvalideException;
 
 /**
  * Lecture et contrôle d'un fichier d'importation de participants (US 01, tâche 2).
- * Accepte un CSV UTF-8 (séparateur ; ou ,) ou un XLSX (5 Mo au maximum), avec une ligne d'en-tête
+ * Accepte un CSV UTF-8 (séparateur ; ou ,) ou un XLSX, de 5 Mo au maximum dans les deux cas
+ * (le XLSX est lu entièrement en mémoire : la limite protège le serveur), avec une ligne d'en-tête
  * nom;prenom;email;formation;statut. Aucune donnée n'est enregistrée en base :
  * la classe renvoie les lignes valides et le rapport des lignes refusées.
  */

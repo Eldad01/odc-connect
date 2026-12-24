@@ -132,7 +132,8 @@ class ControleurParticipantTest {
                 .andExpect(jsonPath("$.message")
                         .value("L'en-tête du fichier doit être : nom;prenom;email;formation;statut."));
 
-        doThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024))
+        // limite multipart de 10 Mo dépassée sur l'importation : le message annonce la limite de l'importation
+        doThrow(new MaxUploadSizeExceededException(10L * 1024 * 1024))
                 .when(serviceImportationParticipants).importer(any(MultipartFile.class));
         mockMvc.perform(multipart("/participants/importation")
                 .file(new MockMultipartFile("fichier", "participants.csv", "text/csv", "x".getBytes(StandardCharsets.UTF_8))))

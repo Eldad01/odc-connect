@@ -183,7 +183,7 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerUneAttestationDeCinqMoExactementEstAccepteeEtStockeeSurDisque() throws Exception {
+    void declarerUneAttestationDeDixMoExactementEstAccepteeEtStockeeSurDisque() throws Exception {
         Utilisateur awa = participant("awa@exemple.com");
         Formation web = formation("Développement web");
         byte[] contenu = new byte[(int) StockageAttestations.TAILLE_MAX];
@@ -277,7 +277,7 @@ class ParcoursEndpointsTest {
                 .with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
 
         mockMvc.perform(multipart(HttpMethod.PUT, "/moi/periodes/" + periode.getId())
                 .file(fichierPdf("faux.pdf", "ceci n'est pas un pdf".getBytes(StandardCharsets.UTF_8)))
@@ -358,10 +358,10 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerAvecUnFichierDePlusDeCinqMoRenvoie400SansRienEnregistrer() throws Exception {
+    void declarerAvecUnFichierDePlusDeDixMoRenvoie400SansRienEnregistrer() throws Exception {
         Utilisateur awa = participant("awa@exemple.com");
         Formation web = formation("Développement web");
-        byte[] tropGros = new byte[5 * 1024 * 1024 + 1];
+        byte[] tropGros = new byte[10 * 1024 * 1024 + 1];
         System.arraycopy(CONTENU_PDF, 0, tropGros, 0, CONTENU_PDF.length);
         long fichiersAvant = fichiersDansDossier();
 
@@ -372,7 +372,7 @@ class ParcoursEndpointsTest {
                 .with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
 
         assertThat(parcoursDuParticipant(awa)).isEmpty();
         assertThat(attestationDepot.count()).isZero();

@@ -67,7 +67,7 @@ Rappel du modèle (V2) : un participant a **un seul parcours par formation** ; c
 ### Tâche 4 : formations suivies, côté participant (US 10, après V2)
 
 - `GET /moi/parcours` : les parcours du participant connecté, chacun avec sa formation et la liste de ses **périodes** (dates de début et de fin, statut EN_COURS / TERMINEE / ABANDONNEE, certificat obtenu, état de la vérification, motif du refus).
-- `POST /moi/parcours` (multipart : formation, dates, statut, certificat + fichier) : déclarer une formation suivie avec une **attestation PDF, JPG ou PNG de 5 Mo au maximum**. La période est créée **EN_ATTENTE** (RG 13).
+- `POST /moi/parcours` (multipart : formation, dates, statut, certificat + fichier) : déclarer une formation suivie avec une **attestation PDF, JPG ou PNG de 10 Mo au maximum**. La période est créée **EN_ATTENTE** (RG 13).
   - Formation **nouvelle** pour lui : création du parcours et de sa première période.
   - Formation **déjà dans ses parcours** (il l'a suivie une autre fois) : ajout d'une **nouvelle période** au parcours existant. 409 si les dates chevauchent une période existante.
 - `PUT /moi/periodes/{id}` et `DELETE /moi/periodes/{id}` : seulement pour ses propres périodes, et seulement si elles sont EN_ATTENTE ou REFUSE (une période VALIDE ne se modifie plus). Si la dernière période d'un parcours est supprimée, le parcours l'est aussi.
@@ -105,7 +105,7 @@ En tant qu'administrateur ODC, je veux inscrire manuellement un participant ou i
 **US 10 : Formations suivies** (Participant, DEVRAIT)
 En tant que participant de l'ODC, je veux lister sur mon profil toutes les formations que j'ai suivies à l'ODC, afin de recevoir les offres de chacune d'elles et de montrer mon parcours.
 1. Le profil doit afficher chaque formation suivie avec ses dates de début et de fin, son statut (en cours, terminée ou abandonnée) et l'obtention ou non d'un certificat.
-2. Le participant doit pouvoir déclarer une autre formation de l'ODC en joignant une attestation au format PDF, JPG ou PNG, de 5 Mo au maximum.
+2. Le participant doit pouvoir déclarer une autre formation de l'ODC en joignant une attestation au format PDF, JPG ou PNG, de 10 Mo au maximum.
 3. Une formation déclarée reste « En attente » jusqu'à ce qu'un administrateur la valide ou la refuse en indiquant un motif.
 4. Seules les formations validées sont prises en compte pour le filtre, les notifications et les statistiques.
 Test : étant donné un participant connecté, quand il déclare une formation avec une attestation PDF de 2 Mo, alors elle apparaît « En attente » sur son profil et, dès qu'un administrateur la valide, il reçoit les nouvelles offres de cette formation.
@@ -115,7 +115,7 @@ Test : étant donné un participant connecté, quand il déclare une formation a
 - RG 02 : chaque participant a suivi au moins une formation de l'ODC ; la première est enregistrée par l'administrateur lors de l'inscription.
 - RG 03 : le lien d'activation est unique et expire 72 heures après son envoi.
 - RG 04 : un compte a toujours l'un des trois statuts : « Invitation envoyée », « Actif » ou « Suspendu/Inactif ».
-- RG 13 : une formation déclarée par un participant est accompagnée d'une attestation (PDF, JPG ou PNG, 5 Mo au maximum) et reste « En attente » jusqu'à sa vérification par un administrateur.
+- RG 13 : une formation déclarée par un participant est accompagnée d'une attestation (PDF, JPG ou PNG, 10 Mo au maximum) et reste « En attente » jusqu'à sa vérification par un administrateur.
 - RG 14 : seules les formations validées comptent pour le filtre, les notifications et les statistiques.
 - RG 15 : une attestation n'est visible que par son propriétaire et par les administrateurs.
 
@@ -133,7 +133,7 @@ Test : étant donné un participant connecté, quand il déclare une formation a
 - `periode_parcours` : parcours, date de début, date de fin (facultatives), statut (EN_COURS, TERMINEE, ABANDONNEE), certificat obtenu, vérification (EN_ATTENTE, VALIDE, REFUSE), motif du refus, date de déclaration.
 - `attestation` : période, nom d'origine, type (PDF, JPG ou PNG), taille, emplacement de stockage.
 
-**Sécurité (section 4.2)** : attestations limitées à PDF, JPG et PNG et à 5 Mo ; type vérifié sur le contenu ; accès réservé au participant concerné et aux administrateurs.
+**Sécurité (section 4.2)** : attestations limitées à PDF, JPG et PNG et à 10 Mo ; type vérifié sur le contenu ; accès réservé au participant concerné et aux administrateurs.
 
 ---
 
