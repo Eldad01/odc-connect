@@ -12,16 +12,24 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Gestionnaire d'erreurs centralisé : toutes les erreurs sortent au même format JSON.
+ * Les erreurs 401 et 403 de Spring Security y arrivent aussi (GestionnaireErreursSecurite).
  */
 @RestControllerAdvice
 public class GestionnaireErreurs {
@@ -60,6 +68,52 @@ public class GestionnaireErreurs {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ReponseErreur> parametreManquant(MissingServletRequestParameterException e) {
         return reponse(HttpStatus.BAD_REQUEST, "Le paramètre « " + e.getParameterName() + " » est obligatoire.");
+    }
+
+    /** 400 : fichier obligatoire manquant dans une requête multipart. */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ReponseErreur> fichierManquant(MissingServletRequestPartException e) {
+        return reponse(HttpStatus.BAD_REQUEST, "Le fichier est obligatoire.");
+    }
+
+    /** 400 : fichier plus gros que la limite multipart autorisée. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e,
+            HttpServletRequest requete) {
+        boolean attestation = requete != null && requete.getRequestURI() != null
+                && requete.getRequestURI().startsWith("/moi/");
+        return reponse(HttpStatus.BAD_REQUEST,
+                attestation ? "Le fichier ne doit pas dépasser 5 Mo." : "Le fichier ne doit pas dépasser 10 Mo.");
+    }
+
+    /** 400 : requête multipart mal formée. */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ReponseErreur> requeteMultipartIllisible(MultipartException e) {
+        return reponse(HttpStatus.BAD_REQUEST, "Le fichier envoyé est illisible.");
+    }
+
+    /** 415 : contenu qui n'est pas au bon format (multipart ou JSON). */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ReponseErreur> typeContenuRefuse(HttpMediaTypeNotSupportedException e,
+            HttpServletRequest requete) {
+        String uri = requete == null ? null : requete.getRequestURI();
+        boolean json = uri != null && uri.startsWith("/periodes/");
+        return reponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                json ? "Le contenu de la requête doit être au format JSON."
+                        : "Le contenu de la requête doit être au format multipart/form-data.");
+    }
+
+    /** 401 : utilisateur non connecté (jeton d'accès absent, invalide ou expiré). */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ReponseErreur> nonConnecte(AuthenticationException e) {
+        return reponse(HttpStatus.UNAUTHORIZED,
+                "Vous devez être connecté : jeton d'accès absent, invalide ou expiré.");
+    }
+
+    /** 403 : utilisateur connecté sans le droit demandé (rôle, @PreAuthorize). */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ReponseErreur> accesRefuse(AccessDeniedException e) {
+        return reponse(HttpStatus.FORBIDDEN, "Accès refusé : vous n'avez pas le droit d'effectuer cette action.");
     }
 
     /** 404 : adresse inconnue. */

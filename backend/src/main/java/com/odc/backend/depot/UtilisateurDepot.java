@@ -1,21 +1,22 @@
 package com.odc.backend.depot;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-
-import com.odc.backend.entite.Utilisateur;
-
-import java.util.List;
-
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import com.odc.backend.entite.Role;
+import com.odc.backend.entite.Utilisateur;
 
 /**
  * Accès à la table utilisateur. Chacun y ajoute les requêtes dont il a besoin
  * pour sa partie.
  */
-public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long> {
+public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaSpecificationExecutor<Utilisateur> {
 
     /**
      * Participants à prévenir d'une nouvelle offre (US 05, RG 07, RG 14) : comptes
@@ -40,4 +41,14 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long> {
     Optional<Utilisateur> findByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCase(String email);
+
+    /** Vrai s'il existe au moins un compte de ce rôle (premier administrateur au démarrage). */
+    boolean existsByRole(Role role);
+
+    /**
+     * Comptes existants pour une liste d'adresses (déjà en minuscules), en une
+     * seule requête (importation par lots).
+     */
+    @Query("select u from Utilisateur u where lower(u.email) in :emails")
+    List<Utilisateur> findAllByEmails(@Param("emails") Collection<String> emails);
 }

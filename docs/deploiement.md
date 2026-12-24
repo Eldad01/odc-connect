@@ -24,6 +24,18 @@ La recette et la production s'installent de la même façon, sur deux serveurs d
 Remplacer chaque valeur : mot de passe de la base (long et unique), adresse du site (`https://` + le domaine),
 adresse Gmail et son mot de passe d'application. En recette, mettre les deux lignes `SPRINGDOC_..._ENABLED` à `true`.
 
+### Premier administrateur
+
+Au premier démarrage, s'il n'existe encore aucun administrateur, l'API en crée un à partir de
+`ADMIN_EMAIL`, `ADMIN_PRENOM`, `ADMIN_NOM` et `ADMIN_MOT_DE_PASSE` (8 caractères au moins).
+Le compte est actif tout de suite ; son mot de passe est haché avec BCrypt et n'apparaît jamais dans les journaux.
+
+- Si un administrateur existe déjà, ces variables sont ignorées.
+- Si elles sont vides, l'API démarre quand même et écrit un avertissement dans les journaux :
+  les remplir puis relancer avec `sudo docker compose -f deploiement/compose.prod.yaml up -d`.
+- Après la première connexion, changer ce mot de passe avec « Mot de passe oublié »,
+  puis vider `ADMIN_MOT_DE_PASSE` dans `.env.prod`.
+
 ## 4. Le certificat HTTPS (Let's Encrypt, gratuit)
 
 Le port 80 doit être libre (Nginx pas encore lancé) :
