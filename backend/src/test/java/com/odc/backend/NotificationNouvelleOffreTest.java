@@ -80,6 +80,20 @@ class NotificationNouvelleOffreTest {
     }
 
     @Test
+    void unParticipantSuspenduNeRecoitRien() {
+        Formation web = formationDepot.save(new Formation("Formation test web"));
+        Utilisateur awa = participant("awa", web, true);
+        awa.setStatut(StatutCompte.SUSPENDU_INACTIF);
+        utilisateurDepot.saveAndFlush(awa);
+        Offre offre = offre(web);
+
+        serviceNotification.notifierNouvelleOffre(offre.getId());
+
+        verify(serviceEmail, never()).envoyerNouvelleOffre(any(), any());
+        assertThat(notificationDepot.count()).isZero();
+    }
+
+    @Test
     void neNotifiePasDeuxFoisLaMemeOffre() {
         Formation web = formationDepot.save(new Formation("Formation test web"));
         participant("awa", web, true);
