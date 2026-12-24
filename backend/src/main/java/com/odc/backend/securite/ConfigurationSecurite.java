@@ -31,10 +31,13 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import com.odc.backend.service.ServiceActivite;
 
 import jakarta.servlet.DispatcherType;
 
@@ -82,8 +85,8 @@ public class ConfigurationSecurite {
     }
 
     @Bean
-    public SecurityFilterChain chaineDeSecurite(HttpSecurity http, GestionnaireErreursSecurite erreurs)
-            throws Exception {
+    public SecurityFilterChain chaineDeSecurite(HttpSecurity http, GestionnaireErreursSecurite erreurs,
+            ServiceActivite serviceActivite) throws Exception {
         http
                 // Le front Angular appelle l'API : on reprend les règles de ConfigurationCors.
                 .cors(Customizer.withDefaults())
@@ -106,6 +109,13 @@ public class ConfigurationSecurite {
                         .requestMatchers(adresse("/participants/**"), adresse("/statistiques/**"),
                                 adresse("/periodes/**")).hasRole("ADMIN")
                         .requestMatchers(adresse("/moi/**")).hasRole("PARTICIPANT")
+                        // Messagerie, annuaire, positions et notifications : tout utilisateur connecté
+                        .requestMatchers(adresse("/membres"), adresse("/membres/**"), adresse("/messagerie/**"),
+                                adresse("/positions"), adresse("/positions/**"), adresse("/notifications"),
+                                adresse("/notifications/**")).authenticated()
+                        // Signalements : envoi par tout utilisateur connecté, lecture et traitement par l'ADMIN
+                        .requestMatchers(adresse(HttpMethod.POST, "/signalements")).authenticated()
+                        .requestMatchers(adresse("/signalements"), adresse("/signalements/**")).hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(serveur -> serveur
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(convertisseurJeton()))
@@ -114,7 +124,9 @@ public class ConfigurationSecurite {
                         .accessDeniedHandler(erreurs))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(erreurs)
-                        .accessDeniedHandler(erreurs));
+                        .accessDeniedHandler(erreurs))
+                // Statut « en ligne » : noté juste après la lecture du jeton.
+                .addFilterAfter(new FiltreActivite(serviceActivite), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 

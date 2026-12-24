@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.entite.Role;
+import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.RessourceIntrouvableException;
@@ -57,6 +58,19 @@ public class ServiceUtilisateurConnecte {
      */
     public Utilisateur utilisateur(Principal principal) {
         return charger(principal, "Utilisateur connecté introuvable.");
+    }
+
+    /**
+     * Exige un compte connecté ACTIF, quel que soit son rôle (messagerie,
+     * annuaire, positions, notifications) : 404 s'il est absent ou inconnu,
+     * 403 si le compte n'est pas actif.
+     */
+    public Utilisateur actif(Principal principal) {
+        Utilisateur utilisateur = charger(principal, "Utilisateur connecté introuvable.");
+        if (utilisateur.getStatut() != StatutCompte.ACTIF) {
+            throw new AccesRefuseException("Accès refusé : votre compte n'est pas actif.");
+        }
+        return utilisateur;
     }
 
     private Utilisateur charger(Principal principal, String messageIntrouvable) {

@@ -63,6 +63,17 @@ public class Utilisateur {
     @Column(name = "date_creation", nullable = false, updatable = false)
     private LocalDateTime dateCreation;
 
+    /**
+     * Dernière requête authentifiée (V5), mise à jour au plus une fois par
+     * minute : sert au statut « en ligne ».
+     */
+    @Column(name = "derniere_activite")
+    private LocalDateTime derniereActivite;
+
+    /** Confirmations de lecture des messages (V5), activées par défaut. */
+    @Column(name = "confirmation_lecture", nullable = false)
+    private boolean confirmationLecture = true;
+
     protected Utilisateur() {
         // constructeur exigé par JPA
     }
@@ -160,5 +171,21 @@ public class Utilisateur {
 
     public void setBloqueJusqua(LocalDateTime bloqueJusqua) {
         this.bloqueJusqua = bloqueJusqua;
+    }
+
+    public LocalDateTime getDerniereActivite() {
+        return derniereActivite;
+    }
+
+    public void setDerniereActivite(LocalDateTime derniereActivite) {
+        this.derniereActivite = derniereActivite;
+    }
+
+    public boolean isConfirmationLecture() {
+        return confirmationLecture;
+    }
+
+    public void setConfirmationLecture(boolean confirmationLecture) {
+        this.confirmationLecture = confirmationLecture;
     }
 }

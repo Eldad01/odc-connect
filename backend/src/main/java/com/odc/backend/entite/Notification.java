@@ -16,7 +16,11 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
-/** Notification envoyée à un participant (US 05). Un seul envoi par participant, offre et type. */
+/**
+ * Notification d'un utilisateur (colonne participant_id, ADMIN compris depuis
+ * la V5). Offres : une seule par participant, offre et type. Messagerie : pas
+ * d'offre, mais la personne liée et, pour un message, la conversation.
+ */
 @Entity
 @Table(name = "notification",
         uniqueConstraints = @UniqueConstraint(name = "uk_notification", columnNames = {"participant_id", "offre_id", "type"}))
@@ -30,8 +34,9 @@ public class Notification {
     @JoinColumn(name = "participant_id", nullable = false)
     private Utilisateur participant;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "offre_id", nullable = false)
+    /** Vide pour les notifications de la messagerie. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "offre_id")
     private Offre offre;
 
     @Enumerated(EnumType.STRING)
@@ -41,6 +46,19 @@ public class Notification {
     @Column(name = "date_envoi", nullable = false)
     private LocalDateTime dateEnvoi;
 
+    @Column(name = "lue", nullable = false)
+    private boolean lue;
+
+    /** Personne à l'origine de la notification (messagerie). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "utilisateur_lie_id")
+    private Utilisateur utilisateurLie;
+
+    /** Conversation du nouveau message (NOUVEAU_MESSAGE). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "conversation_id")
+    private Conversation conversation;
+
     protected Notification() {
         // constructeur exigé par JPA
     }
@@ -49,6 +67,15 @@ public class Notification {
         this.participant = participant;
         this.offre = offre;
         this.type = type;
+    }
+
+    /** Notification de la messagerie : liée à une personne (et à une conversation pour un message). */
+    public Notification(Utilisateur destinataire, TypeNotification type, Utilisateur utilisateurLie,
+            Conversation conversation) {
+        this.participant = destinataire;
+        this.type = type;
+        this.utilisateurLie = utilisateurLie;
+        this.conversation = conversation;
     }
 
     @PrePersist
@@ -92,5 +119,25 @@ public class Notification {
 
     public void setDateEnvoi(LocalDateTime dateEnvoi) {
         this.dateEnvoi = dateEnvoi;
+    }
+
+    public boolean isLue() {
+        return lue;
+    }
+
+    public void setLue(boolean lue) {
+        this.lue = lue;
+    }
+
+    public Utilisateur getUtilisateurLie() {
+        return utilisateurLie;
+    }
+
+    public void setUtilisateurLie(Utilisateur utilisateurLie) {
+        this.utilisateurLie = utilisateurLie;
+    }
+
+    public Conversation getConversation() {
+        return conversation;
     }
 }

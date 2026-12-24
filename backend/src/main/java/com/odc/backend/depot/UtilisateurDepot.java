@@ -1,11 +1,13 @@
 package com.odc.backend.depot;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -51,4 +53,18 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
      */
     @Query("select u from Utilisateur u where lower(u.email) in :emails")
     List<Utilisateur> findAllByEmails(@Param("emails") Collection<String> emails);
+
+    /**
+     * Statut « en ligne » : note l'activité d'un compte actif, au plus une fois
+     * par minute (rien n'est écrit si la dernière activité est plus récente que
+     * le seuil). Renvoie le nombre de lignes modifiées (0 ou 1).
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Utilisateur u set u.derniereActivite = :maintenant
+            where lower(u.email) = lower(:email) and u.statut = com.odc.backend.entite.StatutCompte.ACTIF
+              and (u.derniereActivite is null or u.derniereActivite < :seuil)
+            """)
+    int enregistrerActivite(@Param("email") String email, @Param("maintenant") LocalDateTime maintenant,
+            @Param("seuil") LocalDateTime seuil);
 }
