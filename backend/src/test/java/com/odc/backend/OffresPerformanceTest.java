@@ -24,11 +24,9 @@ import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.github.benmanes.caffeine.cache.Policy;
@@ -60,6 +58,9 @@ class OffresPerformanceTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Utilisateur ajouté à chaque requête ; aucun tant que connecter(...) n'est pas appelé. */
+    private RequestPostProcessor utilisateurConnecte = requete -> requete;
     @Autowired
     private OffreDepot offreDepot;
     @Autowired
@@ -91,8 +92,8 @@ class OffresPerformanceTest {
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation, auteur));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres/{id}", offre.getId())).andExpect(status().isOk());
-        mockMvc.perform(get("/offres/{id}", offre.getId())).andExpect(status().isOk());
+        mockMvc.perform(get("/offres/{id}", offre.getId()).with(utilisateurConnecte)).andExpect(status().isOk());
+        mockMvc.perform(get("/offres/{id}", offre.getId()).with(utilisateurConnecte)).andExpect(status().isOk());
 
         entityManager.clear();
         assertThat(offreDepot.findById(offre.getId()).orElseThrow().getNombreConsultations())
@@ -117,23 +118,23 @@ class OffresPerformanceTest {
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
         // Première consultation : liste vide mise en cache.
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
 
         // Insertion directe (hors service) : le cache renvoie encore la liste vide.
         offreDepot.saveAndFlush(offre("Offre en base", formation, auteur));
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
 
         // Publication via l'API : le cache est vidé, les deux offres apparaissent.
         mockMvc.perform(post("/offres")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(demande))
+                .content(demande).with(utilisateurConnecte))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2));
         assertThat(ConfigurationCacheOffres.DUREE_CACHE_SECONDES).isLessThanOrEqualTo(30);
@@ -158,41 +159,41 @@ class OffresPerformanceTest {
 
         mockMvc.perform(post("/offres")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(demande))
+                .content(demande).with(utilisateurConnecte))
                 .andExpect(status().isCreated());
         Long id = offreDepot.findAll().get(0).getId();
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].titre").value("Stage Java"));
 
         mockMvc.perform(patch("/offres/{id}", id)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"titre\":\"Stage Kotlin\"}"))
+                .content("{\"titre\":\"Stage Kotlin\"}").with(utilisateurConnecte))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].titre").value("Stage Kotlin"));
 
         mockMvc.perform(put("/offres/{id}", id)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(demande.replace("Stage Java", "Emploi Java")))
+                .content(demande.replace("Stage Java", "Emploi Java")).with(utilisateurConnecte))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].titre").value("Emploi Java"));
 
-        mockMvc.perform(patch("/offres/{id}/cloture", id))
+        mockMvc.perform(patch("/offres/{id}/cloture", id).with(utilisateurConnecte))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
-        mockMvc.perform(get("/offres").param("statut", "CLOTUREE"))
+        mockMvc.perform(get("/offres").param("statut", "CLOTUREE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1));
 
-        mockMvc.perform(delete("/offres/{id}", id))
+        mockMvc.perform(delete("/offres/{id}", id).with(utilisateurConnecte))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(get("/offres").param("statut", "CLOTUREE"))
+        mockMvc.perform(get("/offres").param("statut", "CLOTUREE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
     }
@@ -218,14 +219,14 @@ class OffresPerformanceTest {
         offreDepot.saveAndFlush(offre);
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("statut", "ACTIVE"))
+        mockMvc.perform(get("/offres").param("statut", "ACTIVE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1));
 
         // TacheExpiration (Paré) appelle directement le dépôt, sans passer par ServiceOffre.
         offreDepot.expirerOffresDepassees(LocalDateTime.now());
 
-        mockMvc.perform(get("/offres").param("statut", "ACTIVE"))
+        mockMvc.perform(get("/offres").param("statut", "ACTIVE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
     }
@@ -302,10 +303,12 @@ class OffresPerformanceTest {
                 .reduce("", (acc, ligne) -> acc + ligne + "\n");
     }
 
+    /**
+     * Connecte cet utilisateur pour les requêtes suivantes, comme le filtre JWT :
+     * e-mail comme nom, rôle ROLE_ADMIN ou ROLE_PARTICIPANT.
+     */
     private void connecter(String email, String role) {
-        Authentication authentication = new UsernamePasswordAuthenticationToken(
-                email, null, List.of(new SimpleGrantedAuthority(role)));
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        utilisateurConnecte = ConnexionSimulee.connecte(email, Role.valueOf(role.replace("ROLE_", "")));
     }
 
     private Utilisateur administrateur(String suffixe) {

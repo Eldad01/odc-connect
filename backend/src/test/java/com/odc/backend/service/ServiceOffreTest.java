@@ -4,28 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.security.Principal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.OffreDepot;
@@ -53,22 +51,21 @@ class ServiceOffreTest {
     private UtilisateurDepot utilisateurDepot;
     @Mock
     private ApplicationEventPublisher evenementPublisher;
-    @InjectMocks
     private ServiceOffre serviceOffre;
+    /** Utilisateur connecté : son e-mail est le nom du Principal, comme avec le JWT. */
+    private Principal principal;
 
     private Formation formation;
     private Utilisateur administrateur;
 
     @BeforeEach
     void preparer() {
+        // la vraie règle commune, branchée sur le dépôt simulé
+        serviceOffre = new ServiceOffre(offreDepot, formationDepot,
+                new ServiceUtilisateurConnecte(utilisateurDepot), evenementPublisher);
         formation = mock(Formation.class);
         administrateur = new Utilisateur("Test", "Admin", "admin@exemple.com", Role.ADMIN, StatutCompte.ACTIF);
         connecter(administrateur.getEmail());
-    }
-
-    @AfterEach
-    void nettoyerSecurite() {
-        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -84,7 +81,7 @@ class ServiceOffreTest {
             return offre;
         });
 
-        var reponse = serviceOffre.creer(requete(Set.of(1L)));
+        var reponse = serviceOffre.creer(principal, requete(Set.of(1L)));
 
         assertThat(reponse.id()).isEqualTo(42L);
         verify(evenementPublisher).publishEvent(new OffrePublieeEvenement(42L));
@@ -94,7 +91,7 @@ class ServiceOffreTest {
     void refuseUneFormationCibleeInexistante() {
         when(formationDepot.findAllById(Set.of(999L))).thenReturn(List.of());
 
-        assertThatThrownBy(() -> serviceOffre.creer(requete(Set.of(999L))))
+        assertThatThrownBy(() -> serviceOffre.creer(principal, requete(Set.of(999L))))
                 .isInstanceOf(RequeteInvalideException.class)
                 .hasMessageContaining("formations ciblées");
     }
@@ -107,7 +104,7 @@ class ServiceOffreTest {
         Page<Offre> page = new PageImpl<>(List.of(offre), PageRequest.of(0, 20), 1);
         when(offreDepot.rechercher(null, null, null, null, PageRequest.of(0, 20))).thenReturn(page);
 
-        var resultat = serviceOffre.lister(null, null, null, false, PageRequest.of(0, 20));
+        var resultat = serviceOffre.lister(principal, null, null, null, false, PageRequest.of(0, 20));
 
         assertThat(resultat.getTotalElements()).isEqualTo(1);
         assertThat(resultat.getContent().get(0).titre()).isEqualTo("Stage Java");
@@ -122,7 +119,7 @@ class ServiceOffreTest {
                 .thenReturn(Optional.of(participant));
         connecter(participant.getEmail());
 
-        assertThatThrownBy(() -> serviceOffre.lister(null, null, StatutOffre.CLOTUREE, false,
+        assertThatThrownBy(() -> serviceOffre.lister(principal, null, null, StatutOffre.CLOTUREE, false,
                 PageRequest.of(0, 20)))
                 .isInstanceOf(AccesRefuseException.class);
     }
@@ -132,21 +129,21 @@ class ServiceOffreTest {
         when(utilisateurDepot.findByEmailIgnoreCase(administrateur.getEmail()))
                 .thenReturn(Optional.of(administrateur));
 
-        assertThatThrownBy(() -> serviceOffre.lister(null, null, null, true, PageRequest.of(0, 20)))
+        assertThatThrownBy(() -> serviceOffre.lister(principal, null, null, null, true, PageRequest.of(0, 20)))
                 .isInstanceOf(AccesRefuseException.class);
     }
 
     @Test
-    void accepteLIdentifiantNumeriqueDeLUtilisateurConnectePourLeFuturJwt() {
+    void refuseUnIdentifiantNumeriqueAuLieuDeLEmail() {
+        // le JWT porte l'e-mail dans « sub » : un identifiant numérique n'est plus accepté
         connecter("7");
-        when(utilisateurDepot.findById(7L)).thenReturn(Optional.of(administrateur));
-        when(offreDepot.rechercher(null, null, StatutOffre.CLOTUREE, null,
-                PageRequest.of(0, 20))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
-        var resultat = serviceOffre.lister(null, null, StatutOffre.CLOTUREE, false, PageRequest.of(0, 20));
-
-        assertThat(resultat.getTotalElements()).isZero();
-        verify(offreDepot).rechercher(null, null, StatutOffre.CLOTUREE, null, PageRequest.of(0, 20));
+        assertThatThrownBy(() -> serviceOffre.lister(principal, null, null, StatutOffre.CLOTUREE, false,
+                PageRequest.of(0, 20)))
+                .isInstanceOf(RessourceIntrouvableException.class)
+                .hasMessage("Administrateur connecté introuvable.");
+        verify(utilisateurDepot, never()).findById(any());
+        verifyNoInteractions(offreDepot);
     }
 
     @Test
@@ -154,15 +151,16 @@ class ServiceOffreTest {
         connecter("inconnu@exemple.com");
         when(utilisateurDepot.findByEmailIgnoreCase("inconnu@exemple.com")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> serviceOffre.lister(null, null, StatutOffre.CLOTUREE, false,
+        assertThatThrownBy(() -> serviceOffre.lister(principal, null, null, StatutOffre.CLOTUREE, false,
                 PageRequest.of(0, 20)))
-                .isInstanceOf(AccesRefuseException.class)
-                .hasMessageContaining("Utilisateur connecté introuvable");
+                .isInstanceOf(RessourceIntrouvableException.class)
+                .hasMessage("Administrateur connecté introuvable.");
+        verifyNoInteractions(offreDepot);
     }
 
     @Test
     void refuseUnMotCleTropLongAvantTouteRequete() {
-        assertThatThrownBy(() -> serviceOffre.lister(null, "a".repeat(101), null, false, PageRequest.of(0, 20)))
+        assertThatThrownBy(() -> serviceOffre.lister(principal, null, "a".repeat(101), null, false, PageRequest.of(0, 20)))
                 .isInstanceOf(RequeteInvalideException.class);
         verifyNoInteractions(offreDepot, utilisateurDepot);
     }
@@ -175,7 +173,7 @@ class ServiceOffreTest {
         when(utilisateurDepot.findByEmailIgnoreCase(participant.getEmail()))
                 .thenReturn(Optional.of(participant));
 
-        assertThatThrownBy(() -> serviceOffre.cloturer(1L))
+        assertThatThrownBy(() -> serviceOffre.cloturer(principal, 1L))
                 .isInstanceOf(AccesRefuseException.class);
         verifyNoInteractions(offreDepot);
     }
@@ -201,8 +199,7 @@ class ServiceOffreTest {
     }
 
     private void connecter(String identifiant) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(identifiant, null, List.of()));
+        principal = () -> identifiant;
     }
 
     private OffreRequete requete(Set<Long> formationsIds) {

@@ -1,6 +1,7 @@
 package com.odc.backend.controleur;
 
 import java.net.URI;
+import java.security.Principal;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,13 +44,13 @@ public class ControleurOffre {
     /** Liste paginée, filtrable par formation, mot-clé, statut (ADMIN) et mes formations. */
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public Page<OffreResumeReponse> lister(
+    public Page<OffreResumeReponse> lister(Principal principal,
             @RequestParam(required = false) Long formation,
             @RequestParam(required = false) String motCle,
             @RequestParam(required = false) StatutOffre statut,
             @RequestParam(defaultValue = "false") boolean mesFormations,
             Pageable pageable) {
-        return serviceOffre.lister(formation, motCle, statut, mesFormations, pageable);
+        return serviceOffre.lister(principal, formation, motCle, statut, mesFormations, pageable);
     }
 
     /** Détail complet d'une offre, avec incrément du compteur de consultations. */
@@ -61,34 +62,35 @@ public class ControleurOffre {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<OffreReponse> creer(@Valid @RequestBody OffreRequete requete) {
-        OffreReponse creee = serviceOffre.creer(requete);
+    public ResponseEntity<OffreReponse> creer(Principal principal, @Valid @RequestBody OffreRequete requete) {
+        OffreReponse creee = serviceOffre.creer(principal, requete);
         return ResponseEntity.created(URI.create("/offres/" + creee.id())).body(creee);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public OffreReponse remplacer(@PathVariable Long id, @Valid @RequestBody OffreRequete requete) {
-        return serviceOffre.remplacer(id, requete);
+    public OffreReponse remplacer(Principal principal, @PathVariable Long id,
+            @Valid @RequestBody OffreRequete requete) {
+        return serviceOffre.remplacer(principal, id, requete);
     }
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public OffreReponse modifierPartiellement(@PathVariable Long id,
+    public OffreReponse modifierPartiellement(Principal principal, @PathVariable Long id,
             @Valid @RequestBody OffreModificationPartielleRequete requete) {
-        return serviceOffre.modifierPartiellement(id, requete);
+        return serviceOffre.modifierPartiellement(principal, id, requete);
     }
 
     @PatchMapping("/{id}/cloture")
     @PreAuthorize("hasRole('ADMIN')")
-    public OffreReponse cloturer(@PathVariable Long id) {
-        return serviceOffre.cloturer(id);
+    public OffreReponse cloturer(Principal principal, @PathVariable Long id) {
+        return serviceOffre.cloturer(principal, id);
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> supprimer(@PathVariable Long id) {
-        serviceOffre.supprimer(id);
+    public ResponseEntity<Void> supprimer(Principal principal, @PathVariable Long id) {
+        serviceOffre.supprimer(principal, id);
         return ResponseEntity.noContent().build();
     }
 }

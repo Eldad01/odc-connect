@@ -17,11 +17,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.configuration.ConfigurationCacheOffres;
@@ -53,6 +51,9 @@ class OffresConsultationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Utilisateur ajouté à chaque requête ; aucun tant que connecter(...) n'est pas appelé. */
+    private RequestPostProcessor utilisateurConnecte = requete -> requete;
     @Autowired
     private OffreDepot offreDepot;
     @Autowired
@@ -92,7 +93,7 @@ class OffresConsultationTest {
         fixerDatePublication(recente, LocalDateTime.now().minusDays(1));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("page", "0").param("size", "2"))
+        mockMvc.perform(get("/offres").param("page", "0").param("size", "2").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(3))
                 .andExpect(jsonPath("$.totalPages").value(2))
@@ -105,12 +106,12 @@ class OffresConsultationTest {
                 .andExpect(jsonPath("$.content[0].dateLimite").doesNotExist())
                 .andExpect(jsonPath("$.content[0].description").doesNotExist());
 
-        mockMvc.perform(get("/offres").param("page", "1").param("size", "2"))
+        mockMvc.perform(get("/offres").param("page", "1").param("size", "2").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Ancienne"));
 
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.size").value(20));
     }
@@ -127,13 +128,13 @@ class OffresConsultationTest {
         offreDepot.saveAllAndFlush(List.of(offreWeb, offreData, offreLesDeux));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("formation", web.getId().toString()))
+        mockMvc.perform(get("/offres").param("formation", web.getId().toString()).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.content[0].titre").value("Offre web et data"))
                 .andExpect(jsonPath("$.content[1].titre").value("Offre web"));
 
-        mockMvc.perform(get("/offres").param("formation", "999999"))
+        mockMvc.perform(get("/offres").param("formation", "999999").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0))
                 .andExpect(jsonPath("$.content.length()").value(0));
@@ -151,17 +152,17 @@ class OffresConsultationTest {
         offreDepot.saveAllAndFlush(List.of(ouverte, cloturee, depassee));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres"))
+        mockMvc.perform(get("/offres").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Ouverte"));
 
-        mockMvc.perform(get("/offres").param("statut", "CLOTUREE"))
+        mockMvc.perform(get("/offres").param("statut", "CLOTUREE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Clôturée"));
 
-        mockMvc.perform(get("/offres/{id}", depassee.getId()))
+        mockMvc.perform(get("/offres/{id}", depassee.getId()).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statut").value("EXPIREE"))
                 .andExpect(jsonPath("$.description").value("Description initiale"))
@@ -169,7 +170,7 @@ class OffresConsultationTest {
                 .andExpect(jsonPath("$.contactCandidature").value("rh@exemple.com"))
                 .andExpect(jsonPath("$.formationsIds[0]").value(formation.getId().intValue()));
 
-        mockMvc.perform(get("/offres/{id}", 999_999L))
+        mockMvc.perform(get("/offres/{id}", 999_999L).with(utilisateurConnecte))
                 .andExpect(status().isNotFound());
     }
 
@@ -180,7 +181,7 @@ class OffresConsultationTest {
         offreDepot.saveAndFlush(offre("Stage Java", formation, administrateur("auteur-statut")));
         connecter(participant.getEmail(), "ROLE_PARTICIPANT");
 
-        mockMvc.perform(get("/offres").param("statut", "CLOTUREE"))
+        mockMvc.perform(get("/offres").param("statut", "CLOTUREE").with(utilisateurConnecte))
                 .andExpect(status().isForbidden());
     }
 
@@ -197,22 +198,22 @@ class OffresConsultationTest {
         offreDepot.saveAllAndFlush(List.of(java, autre, fermee));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("motCle", "java"))
+        mockMvc.perform(get("/offres").param("motCle", "java").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Stage développeur Java"));
 
-        mockMvc.perform(get("/offres").param("motCle", "developpeur"))
+        mockMvc.perform(get("/offres").param("motCle", "developpeur").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Stage développeur Java"));
 
-        mockMvc.perform(get("/offres").param("motCle", "ECOLE"))
+        mockMvc.perform(get("/offres").param("motCle", "ECOLE").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Emploi data"));
 
-        mockMvc.perform(get("/offres").param("motCle", "inexistant"))
+        mockMvc.perform(get("/offres").param("motCle", "inexistant").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
     }
@@ -229,7 +230,7 @@ class OffresConsultationTest {
 
         mockMvc.perform(get("/offres")
                 .param("motCle", "java")
-                .param("formation", web.getId().toString()))
+                .param("formation", web.getId().toString()).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Stage développeur Java"));
@@ -254,7 +255,7 @@ class OffresConsultationTest {
                 offre("Offre design", autre, auteur)));
         connecter(participant.getEmail(), "ROLE_PARTICIPANT");
 
-        mockMvc.perform(get("/offres").param("mesFormations", "true"))
+        mockMvc.perform(get("/offres").param("mesFormations", "true").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Offre web"));
@@ -278,12 +279,12 @@ class OffresConsultationTest {
                 offre("Offre data", data, auteur)));
 
         connecter(premier.getEmail(), "ROLE_PARTICIPANT");
-        mockMvc.perform(get("/offres").param("mesFormations", "true"))
+        mockMvc.perform(get("/offres").param("mesFormations", "true").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].titre").value("Offre web"));
 
         connecter(second.getEmail(), "ROLE_PARTICIPANT");
-        mockMvc.perform(get("/offres").param("mesFormations", "true"))
+        mockMvc.perform(get("/offres").param("mesFormations", "true").with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Offre data"));
@@ -294,7 +295,7 @@ class OffresConsultationTest {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         connecter(administrateur("motcle-long").getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("motCle", "a".repeat(101)))
+        mockMvc.perform(get("/offres").param("motCle", "a".repeat(101)).with(utilisateurConnecte))
                 .andExpect(status().isBadRequest());
     }
 
@@ -303,10 +304,10 @@ class OffresConsultationTest {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         connecter(administrateur("page-trop-grande").getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("page", "2147483647").param("size", "100"))
+        mockMvc.perform(get("/offres").param("page", "2147483647").param("size", "100").with(utilisateurConnecte))
                 .andExpect(status().isBadRequest());
         // Décalage représentable en int mais trop coûteux pour PostgreSQL.
-        mockMvc.perform(get("/offres").param("page", "1001").param("size", "100"))
+        mockMvc.perform(get("/offres").param("page", "1001").param("size", "100").with(utilisateurConnecte))
                 .andExpect(status().isBadRequest());
     }
 
@@ -317,14 +318,16 @@ class OffresConsultationTest {
         offreDepot.saveAndFlush(offre("Offre web", formation, auteur));
         connecter(auteur.getEmail(), "ROLE_ADMIN");
 
-        mockMvc.perform(get("/offres").param("mesFormations", "true"))
+        mockMvc.perform(get("/offres").param("mesFormations", "true").with(utilisateurConnecte))
                 .andExpect(status().isForbidden());
     }
 
+    /**
+     * Connecte cet utilisateur pour les requêtes suivantes, comme le filtre JWT :
+     * e-mail comme nom, rôle ROLE_ADMIN ou ROLE_PARTICIPANT.
+     */
     private void connecter(String email, String role) {
-        Authentication authentication = new UsernamePasswordAuthenticationToken(
-                email, null, List.of(new SimpleGrantedAuthority(role)));
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        utilisateurConnecte = ConnexionSimulee.connecte(email, Role.valueOf(role.replace("ROLE_", "")));
     }
 
     private Utilisateur administrateur(String suffixe) {
