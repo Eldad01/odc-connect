@@ -8,15 +8,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.security.Principal;
 import java.time.LocalDateTime;
+import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
@@ -53,6 +58,11 @@ class OffresTest {
     private UtilisateurDepot utilisateurDepot;
     @Autowired
     private ApplicationEvents applicationEvents;
+
+    @AfterEach
+    void nettoyerSecurite() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void creeUneOffreEtPublieSonEvenement() throws Exception {
@@ -128,6 +138,7 @@ class OffresTest {
         Formation nouvelle = formationDepot.save(new Formation("Nouvelle"));
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", initiale));
         String dateLimite = LocalDateTime.now().plusDays(10).toString();
+        connecterAdministrateur();
         String remplacement = """
                 {
                   "titre":"Emploi Java",
@@ -158,6 +169,7 @@ class OffresTest {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation));
 
+        connecterAdministrateur();
         mockMvc.perform(patch("/offres/{id}", offre.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -174,6 +186,7 @@ class OffresTest {
 
     @Test
     void offreInconnueRetourne404() throws Exception {
+        connecterAdministrateur();
         mockMvc.perform(patch("/offres/{id}/cloture", 999_999L))
                 .andExpect(status().isNotFound());
     }
@@ -182,6 +195,7 @@ class OffresTest {
     void clotureUneOffre() throws Exception {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation));
+        connecterAdministrateur();
 
         mockMvc.perform(patch("/offres/{id}/cloture", offre.getId()))
                 .andExpect(status().isOk())
@@ -195,6 +209,7 @@ class OffresTest {
     void supprimeUneOffre() throws Exception {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation));
+        connecterAdministrateur();
 
         mockMvc.perform(delete("/offres/{id}", offre.getId()))
                 .andExpect(status().isNoContent());
@@ -202,10 +217,43 @@ class OffresTest {
         assertThat(offreDepot.findById(offre.getId())).isEmpty();
     }
 
+    @Test
+    void refuseUnChampTexteTropLong() throws Exception {
+        Formation formation = formationDepot.save(new Formation("Développement web"));
+        Utilisateur administrateur = administrateur("champ-long");
+        String contenu = demande(formation.getId()).replace("Description", "a".repeat(10_001));
+
+        mockMvc.perform(requeteCreation(contenu, administrateur))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.champs[0].champ").value("description"));
+    }
+
+    @Test
+    void refusePublicationParUnParticipant() throws Exception {
+        Formation formation = formationDepot.save(new Formation("Développement web"));
+        connecter("participant@exemple.com", "ROLE_PARTICIPANT");
+
+        mockMvc.perform(requeteCreation(demande(formation.getId()), null))
+                .andExpect(status().isForbidden());
+    }
+
+    private void connecterAdministrateur() {
+        Utilisateur administrateur = utilisateurDepot.saveAndFlush(new Utilisateur(
+                "Test", "Admin", "admin-connecte@exemple.com", Role.ADMIN, StatutCompte.ACTIF));
+        connecter(administrateur.getEmail(), "ROLE_ADMIN");
+    }
+
+    private void connecter(String email, String role) {
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                email, null, List.of(new SimpleGrantedAuthority(role)));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
     private MockHttpServletRequestBuilder requeteCreation(String contenu, Utilisateur administrateur) {
-        Principal principal = administrateur::getEmail;
+        if (administrateur != null) {
+            connecter(administrateur.getEmail(), "ROLE_ADMIN");
+        }
         return post("/offres")
-                .principal(principal)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(contenu);
     }

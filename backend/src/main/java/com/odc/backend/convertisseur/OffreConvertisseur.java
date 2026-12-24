@@ -3,12 +3,25 @@ package com.odc.backend.convertisseur;
 import java.util.stream.Collectors;
 
 import com.odc.backend.dto.OffreReponse;
+import com.odc.backend.dto.OffreResumeReponse;
 import com.odc.backend.entite.Offre;
 
-/** Passe de l'entité Offre au DTO renvoyé par l'API. */
+/** Passe de l'entité Offre aux DTO renvoyés par l'API. */
 public final class OffreConvertisseur {
 
     private OffreConvertisseur() {
+    }
+
+    /** Résumé utilisé dans la liste paginée (sans la description). */
+    public static OffreResumeReponse versResume(Offre offre) {
+        return new OffreResumeReponse(
+                offre.getId(),
+                offre.getTitre(),
+                offre.getTypeContrat(),
+                offre.getOrganisation(),
+                offre.getDateLimite(),
+                offre.getDatePublication(),
+                StatutAffiche.de(offre));
     }
 
     public static OffreReponse versReponse(Offre offre) {
@@ -22,7 +35,7 @@ public final class OffreConvertisseur {
                 offre.getContactCandidature(),
                 offre.getDatePublication(),
                 offre.getDateLimite(),
-                offre.getStatut(),
+                StatutAffiche.de(offre),
                 offre.getFormations().stream()
                         .map(formation -> formation.getId())
                         .collect(Collectors.toUnmodifiableSet()));
