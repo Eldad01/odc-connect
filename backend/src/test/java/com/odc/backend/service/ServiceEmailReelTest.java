@@ -14,7 +14,10 @@ import java.util.Properties;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -37,6 +40,7 @@ import jakarta.mail.internet.MimeMessage;
  * Tests de ServiceEmailReel, sans Gmail : l'envoyeur et les modèles sont
  * simulés (Mockito).
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ServiceEmailReelTest {
 
     private final JavaMailSender envoyeur = mock(JavaMailSender.class);
@@ -89,6 +93,29 @@ class ServiceEmailReelTest {
         service.envoyerInvitation(awa, "lien");
 
         verify(envoyeur, times(4)).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void signaleClairementLeQuotaGmailDansLesJournaux(CapturedOutput journaux) {
+        MailSendException quota = new MailSendException("Echec SMTP",
+                new RuntimeException("550 5.4.5 Daily user sending limit exceeded."));
+        doThrow(quota).when(envoyeur).send(any(MimeMessage.class));
+
+        service.envoyerInvitation(awa, "http://localhost:4200/activation?token=secret123");
+
+        verify(envoyeur, times(4)).send(any(MimeMessage.class));
+        assertThat(journaux.getOut()).contains("Quota d'envoi Gmail atteint")
+                .doesNotContain("secret123").doesNotContain("awa@exemple.com");
+    }
+
+    @Test
+    void reconnaitUneErreurDeQuotaSeulementQuandGmailLaSignale() {
+        assertThat(ServiceEmailReel.estErreurDeQuota(new MailSendException("Daily sending quota exceeded")))
+                .isTrue();
+        assertThat(ServiceEmailReel.estErreurDeQuota(
+                new MailSendException("Echec", new RuntimeException("550 5.4.5 limit")))).isTrue();
+        assertThat(ServiceEmailReel.estErreurDeQuota(new MailSendException("Gmail indisponible"))).isFalse();
+        assertThat(ServiceEmailReel.estErreurDeQuota(new MailSendException((String) null))).isFalse();
     }
 
     @Test

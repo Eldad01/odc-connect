@@ -159,16 +159,41 @@ public class ServiceEmailReel implements ServiceEmail {
                 envoyeur.send(mail);
                 return;
             } catch (MailException | MessagingException | UnsupportedEncodingException e) {
+                boolean quota = estErreurDeQuota(e);
                 if (essai == NOMBRE_RELANCES) {
-                    journal.error("Echec definitif de l'e-mail « {} » apres {} essais : {}", sujet,
-                            NOMBRE_RELANCES + 1, e.getMessage());
+                    if (quota) {
+                        journal.error("Quota d'envoi Gmail atteint (500 destinataires par jour pour un compte "
+                                + "gratuit) : l'e-mail « {} » n'est pas parti apres {} essais.", sujet,
+                                NOMBRE_RELANCES + 1);
+                    } else {
+                        journal.error("Echec definitif de l'e-mail « {} » apres {} essais : {}", sujet,
+                                NOMBRE_RELANCES + 1, e.getMessage());
+                    }
                     return;
                 }
-                journal.warn("Echec de l'e-mail « {} » (essai {}), nouvel essai dans {} ms", sujet, essai + 1,
-                        delaiRelanceMs);
+                journal.warn("Echec de l'e-mail « {} » (essai {}{}), nouvel essai dans {} ms", sujet, essai + 1,
+                        quota ? ", quota Gmail atteint" : "", delaiRelanceMs);
                 attendre();
             }
         }
+    }
+
+    /**
+     * Vrai si Gmail refuse l'envoi parce que la limite quotidienne est atteinte
+     * (code SMTP 5.4.5 ou message « quota » / « limit exceeded »), en cherchant
+     * dans toute la chaîne des causes.
+     */
+    static boolean estErreurDeQuota(Throwable erreur) {
+        for (Throwable cause = erreur; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null) {
+                String texte = message.toLowerCase(Locale.ROOT);
+                if (texte.contains("5.4.5") || texte.contains("quota") || texte.contains("limit exceeded")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private String lienOffre(Offre offre) {
