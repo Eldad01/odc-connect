@@ -99,7 +99,9 @@ public class ServiceNotification {
     /** « Mes notifications » : la plus récente d'abord (US 05). */
     @Transactional(readOnly = true)
     public Page<NotificationReponse> listerPourParticipant(Long participantId, Pageable pageable) {
-        return notificationDepot.findByParticipantIdOrderByDateEnvoiDesc(participantId, pageable)
+        // Seulement les notifications d'offres : celles de la messagerie sont sur /notifications.
+        return notificationDepot.findByParticipantIdAndTypeInOrderByDateEnvoiDesc(participantId,
+                List.of(TypeNotification.NOUVELLE_OFFRE, TypeNotification.RAPPEL), pageable)
                 .map(NotificationConvertisseur::versReponse);
     }
 

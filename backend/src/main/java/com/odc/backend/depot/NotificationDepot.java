@@ -1,16 +1,20 @@
 package com.odc.backend.depot;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.odc.backend.entite.Notification;
+import com.odc.backend.entite.TypeNotification;
 
 /**
  * Accès à la table notification. Chacun y ajoute les requêtes dont il a besoin
@@ -24,6 +28,34 @@ public interface NotificationDepot extends JpaRepository<Notification, Long> {
      */
     @EntityGraph(attributePaths = "offre")
     Page<Notification> findByParticipantIdOrderByDateEnvoiDesc(Long participantId, Pageable pageable);
+
+    /**
+     * Historique « Mes notifications » (US 05) limité aux types donnés : les
+     * notifications d'offres, pour que /moi/notifications reste inchangé.
+     */
+    @EntityGraph(attributePaths = "offre")
+    Page<Notification> findByParticipantIdAndTypeInOrderByDateEnvoiDesc(Long participantId,
+            Collection<TypeNotification> types, Pageable pageable);
+
+    /** Toutes les notifications d'un utilisateur, la plus récente d'abord. */
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie"})
+    Page<Notification> findByParticipantIdOrderByDateEnvoiDescIdDesc(Long utilisateurId, Pageable pageable);
+
+    /** Les notifications non lues d'un utilisateur, la plus récente d'abord. */
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie"})
+    Page<Notification> findByParticipantIdAndLueFalseOrderByDateEnvoiDescIdDesc(Long utilisateurId,
+            Pageable pageable);
+
+    long countByParticipantIdAndLueFalse(Long utilisateurId);
+
+    /** Une notification seulement si elle appartient à cet utilisateur. */
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie"})
+    Optional<Notification> findByIdAndParticipantId(Long id, Long utilisateurId);
+
+    /** Marque lues toutes les notifications non lues d'un utilisateur. */
+    @Modifying(flushAutomatically = true)
+    @Query("update Notification n set n.lue = true where n.participant.id = :utilisateurId and n.lue = false")
+    int marquerToutesLues(@Param("utilisateurId") Long utilisateurId);
 
     /**
      * Paires [participantId, offreId] des rappels à envoyer (US 05, US 08, RG 08,
@@ -51,4 +83,17 @@ public interface NotificationDepot extends JpaRepository<Notification, Long> {
             """, nativeQuery = true)
     List<Object[]> trouverRappelsAEnvoyer(@Param("maintenant") LocalDateTime maintenant,
             @Param("limite") LocalDateTime limite);
+
+    /** La notification NOUVEAU_MESSAGE non lue de ce destinataire pour cette conversation, s'il y en a une. */
+    Optional<Notification> findFirstByParticipantIdAndConversationIdAndTypeAndLueFalse(Long utilisateurId,
+            Long conversationId, TypeNotification type);
+
+    /** Marque lues les notifications de cette conversation pour cet utilisateur. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Notification n set n.lue = true
+            where n.participant.id = :utilisateurId and n.conversation.id = :conversationId and n.lue = false
+            """)
+    int marquerConversationLue(@Param("utilisateurId") Long utilisateurId,
+            @Param("conversationId") Long conversationId);
 }
