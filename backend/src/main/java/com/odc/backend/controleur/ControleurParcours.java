@@ -10,6 +10,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +42,7 @@ public class ControleurParcours {
     }
 
     /** Parcours du participant connecte, avec leurs formations et leurs periodes. */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @GetMapping("/moi/parcours")
     public Page<ParcoursReponse> lister(Principal principal,
             @PageableDefault(size = 20) Pageable pageable) {
@@ -51,6 +53,7 @@ public class ControleurParcours {
      * Declarer une formation suivie (multipart : formationId, dateDebut, dateFin,
      * statut, certificatObtenu et fichier). La periode est creee EN_ATTENTE.
      */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @PostMapping(value = "/moi/parcours", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<PeriodeParcoursReponse> declarer(
             Principal principal,
@@ -69,6 +72,7 @@ public class ControleurParcours {
      * Modifier une de ses periodes en attente ou refusee. Le fichier
      * d'attestation est facultatif : s'il est fourni, il remplace l'ancien.
      */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @PutMapping(value = "/moi/periodes/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public PeriodeParcoursReponse modifier(
             Principal principal,
@@ -82,6 +86,7 @@ public class ControleurParcours {
     }
 
     /** Supprimer une de ses periodes en attente ou refusee. */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @DeleteMapping("/moi/periodes/{id}")
     public ResponseEntity<Void> supprimer(Principal principal, @PathVariable Long id) {
         serviceParcours.supprimer(principal, id);

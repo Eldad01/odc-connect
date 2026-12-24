@@ -430,15 +430,51 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerSansParticipantConnecteRenvoie404() throws Exception {
+    void declarerAvecUnParticipantConnecteInconnuEnBaseRenvoie404() throws Exception {
         Formation web = formation("Développement web");
 
         mockMvc.perform(multipart("/moi/parcours")
                 .file(fichierPdf("attestation.pdf", CONTENU_PDF))
                 .param("formationId", web.getId().toString())
-                .param("statut", "EN_COURS"))
+                .param("statut", "EN_COURS")
+                .with(participantConnecte("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Participant connecté introuvable."));
+    }
+
+    @Test
+    void declarerSansUtilisateurConnecteRenvoie401SansRienEnregistrer() throws Exception {
+        Formation web = formation("Développement web");
+        long fichiersAvant = fichiersDansDossier();
+
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(fichierPdf("attestation.pdf", CONTENU_PDF))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
+    }
+
+    @Test
+    void unAdministrateurNAPasAccesAuxFormationsSuiviesEtRecoit403() throws Exception {
+        utilisateurDepot.saveAndFlush(new Utilisateur("Admin", "Chef", "admin@odc.bf", Role.ADMIN,
+                StatutCompte.ACTIF));
+        Formation web = formation("Développement web");
+        long fichiersAvant = fichiersDansDossier();
+
+        mockMvc.perform(get("/moi/parcours").with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(fichierPdf("attestation.pdf", CONTENU_PDF))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS")
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden());
+
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
     }
 
     // ---------- Liste ----------
@@ -719,10 +755,7 @@ class ParcoursEndpointsTest {
     }
 
     private static RequestPostProcessor participantConnecte(String email) {
-        return requete -> {
-            requete.setUserPrincipal(() -> email);
-            return requete;
-        };
+        return ConnexionSimulee.participant(email);
     }
 
     private Utilisateur participant(String email) {

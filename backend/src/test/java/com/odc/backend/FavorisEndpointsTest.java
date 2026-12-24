@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.security.Principal;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.OffreDepot;
@@ -43,13 +43,13 @@ class FavorisEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
 
-        mockMvc.perform(post("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/moi/favoris/" + offre.getId()))
                 .andExpect(jsonPath("$.offreId").value(offre.getId()))
                 .andExpect(jsonPath("$.titre").value("Stage Java"));
 
-        mockMvc.perform(get("/moi/favoris").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/favoris").with(connecte(awa)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Stage Java"));
@@ -59,10 +59,10 @@ class FavorisEndpointsTest {
     void refuseUnFavoriEnDoubleAvec409() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isConflict());
     }
 
@@ -70,7 +70,7 @@ class FavorisEndpointsTest {
     void offreInconnueRetourne404() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
-        mockMvc.perform(post("/moi/favoris/999999").principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/999999").with(connecte(awa)))
                 .andExpect(status().isNotFound());
     }
 
@@ -78,7 +78,7 @@ class FavorisEndpointsTest {
     void identifiantDOffreInvalideRetourne400() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
-        mockMvc.perform(post("/moi/favoris/abc").principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/abc").with(connecte(awa)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -86,13 +86,13 @@ class FavorisEndpointsTest {
     void retireUnFavoriAvec204() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(delete("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(delete("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/moi/favoris").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/favoris").with(connecte(awa)))
                 .andExpect(jsonPath("$.content.length()").value(0));
     }
 
@@ -101,10 +101,10 @@ class FavorisEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Utilisateur ben = utilisateur("ben", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/favoris/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/favoris/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/moi/favoris").principal(connecte(ben)))
+        mockMvc.perform(get("/moi/favoris").with(connecte(ben)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(0));
     }
@@ -113,12 +113,12 @@ class FavorisEndpointsTest {
     void unAdministrateurNAPasDeFavoris() throws Exception {
         Utilisateur chef = utilisateur("chef", Role.ADMIN);
 
-        mockMvc.perform(get("/moi/favoris").principal(connecte(chef)))
+        mockMvc.perform(get("/moi/favoris").with(connecte(chef)))
                 .andExpect(status().isForbidden());
     }
 
-    private Principal connecte(Utilisateur utilisateur) {
-        return utilisateur::getEmail;
+    private RequestPostProcessor connecte(Utilisateur utilisateur) {
+        return ConnexionSimulee.connecte(utilisateur.getEmail(), utilisateur.getRole());
     }
 
     private Utilisateur utilisateur(String prenom, Role role) {

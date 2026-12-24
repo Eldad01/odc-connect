@@ -5,6 +5,7 @@ import java.security.Principal;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -35,6 +36,7 @@ public class ControleurNotifications {
     }
 
     /** Historique paginé, la notification la plus récente d'abord. */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @GetMapping("/moi/notifications")
     public Page<NotificationReponse> lister(Principal principal,
             @PageableDefault(size = 20) Pageable pageable) {
@@ -43,6 +45,7 @@ public class ControleurNotifications {
     }
 
     /** Les deux réglages : nouvelles offres et rappels. */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @GetMapping("/moi/parametres-notification")
     public ParametresNotificationReponse lireParametres(Principal principal) {
         Long participantId = utilisateurConnecte.participant(principal).getId();
@@ -50,6 +53,7 @@ public class ControleurNotifications {
     }
 
     /** Modifie un réglage ou les deux ; un champ absent ne change pas. */
+    @PreAuthorize("hasRole('PARTICIPANT')")
     @PatchMapping("/moi/parametres-notification")
     public ParametresNotificationReponse modifierParametres(Principal principal,
             @RequestBody ParametresNotificationRequete requete) {

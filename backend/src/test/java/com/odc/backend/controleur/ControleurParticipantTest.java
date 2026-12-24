@@ -21,16 +21,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.odc.backend.ConnexionSimulee;
+import com.odc.backend.SecuriteDesMethodesPourTests;
 import com.odc.backend.dto.LigneParticipantRefusee;
 import com.odc.backend.dto.ParticipantCreationRequete;
 import com.odc.backend.dto.ParticipantReponse;
@@ -51,6 +55,9 @@ import com.odc.backend.service.ServiceParticipant.ResultatInscription;
  */
 @WebMvcTest(ControleurParticipant.class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(SecuriteDesMethodesPourTests.class)
+// administrateur connecté pour tous les tests (e-mail comme nom, rôle ADMIN), sauf avis contraire
+@WithMockUser(username = "admin@odc.bf", roles = "ADMIN")
 class ControleurParticipantTest {
 
     @Autowired
@@ -131,6 +138,16 @@ class ControleurParticipantTest {
                 .file(new MockMultipartFile("fichier", "participants.csv", "text/csv", "x".getBytes(StandardCharsets.UTF_8))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+    }
+
+    @Test
+    void unParticipantRecoit403SansAppelerLesServices() throws Exception {
+        mockMvc.perform(get("/participants").with(ConnexionSimulee.participant("awa@exemple.com")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(post("/participants/12/invitation").with(ConnexionSimulee.participant("awa@exemple.com")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(serviceParticipant, serviceComptesParticipants, serviceImportationParticipants);
     }
 
     @Test

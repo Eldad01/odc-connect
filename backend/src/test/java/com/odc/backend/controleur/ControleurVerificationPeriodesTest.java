@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -36,6 +37,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.odc.backend.ConnexionSimulee;
+import com.odc.backend.SecuriteDesMethodesPourTests;
 import com.odc.backend.dto.FormationReponse;
 import com.odc.backend.dto.ParticipantReponse;
 import com.odc.backend.dto.PeriodeParcoursReponse;
@@ -59,6 +62,7 @@ import com.odc.backend.service.ServiceVerificationPeriodes;
  */
 @WebMvcTest(ControleurVerificationPeriodes.class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(SecuriteDesMethodesPourTests.class)
 class ControleurVerificationPeriodesTest {
 
     @Autowired
@@ -122,25 +126,22 @@ class ControleurVerificationPeriodesTest {
 
     @Test
     void participantQuiListeLesPeriodesRecoit403() throws Exception {
-        when(serviceVerificationPeriodes.lister(
-                argThat(p -> p != null && "awa@exemple.com".equals(p.getName())),
-                isNull(), any(Pageable.class)))
-                .thenThrow(new AccesRefuseException(
-                        "Accès refusé : cette action est réservée à un administrateur."));
-
+        // refusé par @PreAuthorize avant d'atteindre le service
         mockMvc.perform(get("/periodes").with(participant("awa@exemple.com")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403))
                 .andExpect(jsonPath("$.message")
-                        .value("Accès refusé : cette action est réservée à un administrateur."));
+                        .value("Accès refusé : vous n'avez pas le droit d'effectuer cette action."));
+        verifyNoInteractions(serviceVerificationPeriodes);
     }
 
     @Test
-    void listeSansAdministrateurConnecteRenvoie404() throws Exception {
-        when(serviceVerificationPeriodes.lister(isNull(), isNull(), any(Pageable.class)))
+    void listeAvecUnAdministrateurConnecteInconnuEnBaseRenvoie404() throws Exception {
+        when(serviceVerificationPeriodes.lister(
+                argThat(p -> p != null && "inconnu@exemple.com".equals(p.getName())), isNull(), any(Pageable.class)))
                 .thenThrow(new RessourceIntrouvableException("Administrateur connecté introuvable."));
 
-        mockMvc.perform(get("/periodes"))
+        mockMvc.perform(get("/periodes").with(admin("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("Administrateur connecté introuvable."));
@@ -275,12 +276,7 @@ class ControleurVerificationPeriodesTest {
 
     @Test
     void participantQuiEssaieDeVerifierRecoit403() throws Exception {
-        when(serviceVerificationPeriodes.verifier(
-                argThat(p -> p != null && "awa@exemple.com".equals(p.getName())), eq(30L),
-                any(VerificationPeriodeRequete.class)))
-                .thenThrow(new AccesRefuseException(
-                        "Accès refusé : cette action est réservée à un administrateur."));
-
+        // refusé par @PreAuthorize avant d'atteindre le service
         mockMvc.perform(patch("/periodes/30/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"VALIDE\"}")
@@ -288,7 +284,18 @@ class ControleurVerificationPeriodesTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403))
                 .andExpect(jsonPath("$.message")
-                        .value("Accès refusé : cette action est réservée à un administrateur."));
+                        .value("Accès refusé : vous n'avez pas le droit d'effectuer cette action."));
+        verifyNoInteractions(serviceVerificationPeriodes);
+    }
+
+    @Test
+    void sansUtilisateurConnecteRenvoie401SansAppelerLesServices() throws Exception {
+        mockMvc.perform(get("/periodes"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+        mockMvc.perform(get("/periodes/30/attestation"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(serviceVerificationPeriodes, serviceAttestations);
     }
 
     @Test
@@ -345,13 +352,10 @@ class ControleurVerificationPeriodesTest {
     }
 
     private static RequestPostProcessor admin(String email) {
-        return requete -> {
-            requete.setUserPrincipal(() -> email);
-            return requete;
-        };
+        return ConnexionSimulee.admin(email);
     }
 
     private static RequestPostProcessor participant(String email) {
-        return admin(email);
+        return ConnexionSimulee.participant(email);
     }
 }
