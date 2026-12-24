@@ -35,6 +35,22 @@ public class ServiceRelationsMembres {
         return membreDepot.ontUneFormationValideeCommune(un.getId(), autre.getId());
     }
 
+    /**
+     * Droit d'écrire : même formation validée, demande de contact acceptée entre
+     * les deux, ou l'un des deux est ADMIN.
+     */
+    @Transactional(readOnly = true)
+    public boolean peutEcrire(Utilisateur un, Utilisateur autre) {
+        if (un.getId().equals(autre.getId())) {
+            return false;
+        }
+        if (un.getRole() == Role.ADMIN || autre.getRole() == Role.ADMIN || ontUneFormationCommune(un, autre)) {
+            return true;
+        }
+        return demandeDepot.entre(un.getId(), autre.getId()).stream()
+                .anyMatch(demande -> demande.getStatut() == StatutDemande.ACCEPTEE);
+    }
+
     /** Relation de « moi » avec « autre », dans l'ordre de priorité de {@link RelationMembre}. */
     @Transactional(readOnly = true)
     public RelationMembre relation(Utilisateur moi, Utilisateur autre) {

@@ -47,7 +47,7 @@ public class ControleurDemandesContact {
     @PostMapping
     public ResponseEntity<DemandeContactReponse> envoyer(Principal principal,
             @Valid @RequestBody DemandeContactRequete requete) {
-        DemandeContactReponse demande = serviceDemandes.envoyer(utilisateurConnecte.actif(principal),
+        DemandeContactReponse demande = serviceDemandes.envoyer(utilisateurConnecte.participantActif(principal),
                 requete.destinataireId());
         return ResponseEntity.created(URI.create("/messagerie/demandes/" + demande.id())).body(demande);
     }
@@ -58,7 +58,7 @@ public class ControleurDemandesContact {
     public Page<DemandeContactReponse> lister(Principal principal,
             @RequestParam(defaultValue = "recues") String sens,
             @PageableDefault(size = 20) Pageable pageable) {
-        return serviceDemandes.lister(utilisateurConnecte.actif(principal), sens, pageable);
+        return serviceDemandes.lister(utilisateurConnecte.participantActif(principal), sens, pageable);
     }
 
     /** Le destinataire accepte ou refuse une demande en attente. */
@@ -66,6 +66,6 @@ public class ControleurDemandesContact {
     @PatchMapping("/{id}")
     public DemandeContactReponse repondre(Principal principal, @PathVariable Long id,
             @Valid @RequestBody ReponseDemandeRequete requete) {
-        return serviceDemandes.repondre(utilisateurConnecte.actif(principal), id, requete.decision());
+        return serviceDemandes.repondre(utilisateurConnecte.participantActif(principal), id, requete.decision());
     }
 }

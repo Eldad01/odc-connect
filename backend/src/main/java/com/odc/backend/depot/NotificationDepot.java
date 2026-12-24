@@ -83,4 +83,17 @@ public interface NotificationDepot extends JpaRepository<Notification, Long> {
             """, nativeQuery = true)
     List<Object[]> trouverRappelsAEnvoyer(@Param("maintenant") LocalDateTime maintenant,
             @Param("limite") LocalDateTime limite);
+
+    /** La notification NOUVEAU_MESSAGE non lue de ce destinataire pour cette conversation, s'il y en a une. */
+    Optional<Notification> findFirstByParticipantIdAndConversationIdAndTypeAndLueFalse(Long utilisateurId,
+            Long conversationId, TypeNotification type);
+
+    /** Marque lues les notifications de cette conversation pour cet utilisateur. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Notification n set n.lue = true
+            where n.participant.id = :utilisateurId and n.conversation.id = :conversationId and n.lue = false
+            """)
+    int marquerConversationLue(@Param("utilisateurId") Long utilisateurId,
+            @Param("conversationId") Long conversationId);
 }

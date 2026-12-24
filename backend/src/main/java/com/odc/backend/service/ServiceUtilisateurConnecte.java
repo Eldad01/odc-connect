@@ -66,7 +66,20 @@ public class ServiceUtilisateurConnecte {
      * 403 si le compte n'est pas actif.
      */
     public Utilisateur actif(Principal principal) {
-        Utilisateur utilisateur = charger(principal, "Utilisateur connecté introuvable.");
+        return exigerActif(charger(principal, "Utilisateur connecté introuvable."));
+    }
+
+    /** Exige un administrateur connecté dont le compte est ACTIF (modération, signalements). */
+    public Utilisateur administrateurActif(Principal principal) {
+        return exigerActif(administrateur(principal));
+    }
+
+    /** Exige un participant connecté dont le compte est ACTIF (demandes de contact). */
+    public Utilisateur participantActif(Principal principal) {
+        return exigerActif(participant(principal));
+    }
+
+    private static Utilisateur exigerActif(Utilisateur utilisateur) {
         if (utilisateur.getStatut() != StatutCompte.ACTIF) {
             throw new AccesRefuseException("Accès refusé : votre compte n'est pas actif.");
         }
