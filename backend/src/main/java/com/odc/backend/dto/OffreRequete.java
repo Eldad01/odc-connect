@@ -27,9 +27,11 @@ public record OffreRequete(
         TypeOffre typeContrat,
 
         @NotBlank(message = "La description est obligatoire.")
+        @Size(max = 10000, message = "La description ne doit pas dépasser 10 000 caractères.")
         String description,
 
         @NotBlank(message = "Les compétences requises sont obligatoires.")
+        @Size(max = 5000, message = "Les compétences requises ne doivent pas dépasser 5 000 caractères.")
         String competencesRequises,
 
         @NotBlank(message = "Un e-mail ou un lien de candidature est obligatoire.")
