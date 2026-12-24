@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.odc.backend.depot.CandidatureDepot;
 import com.odc.backend.depot.OffreDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.CandidatureReponse;
@@ -34,6 +35,23 @@ class CandidaturesTest {
     private UtilisateurDepot utilisateurDepot;
     @Autowired
     private OffreDepot offreDepot;
+    @Autowired
+    private CandidatureDepot candidatureDepot;
+
+    @Test
+    void compteLesCandidaturesDUneOffre() {
+        Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
+        Utilisateur ben = utilisateur("ben", Role.PARTICIPANT);
+        Offre java = offre("Stage Java");
+        Offre data = offre("Stage Data");
+        serviceCandidature.declarer(awa.getId(), java.getId());
+        serviceCandidature.declarer(ben.getId(), java.getId());
+        serviceCandidature.declarer(awa.getId(), data.getId());
+
+        assertThat(candidatureDepot.compterParOffre(java.getId())).isEqualTo(2);
+        assertThat(candidatureDepot.compterParOffre(data.getId())).isEqualTo(1);
+        assertThat(candidatureDepot.compterParOffre(999_999L)).isZero();
+    }
 
     @Test
     void noteEtListeSesCandidaturesAvecLeStatutActuel() {
