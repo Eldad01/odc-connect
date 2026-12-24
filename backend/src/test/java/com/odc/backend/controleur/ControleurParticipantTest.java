@@ -125,12 +125,12 @@ class ControleurParticipantTest {
                 .andExpect(jsonPath("$.message")
                         .value("L'en-tête du fichier doit être : nom;prenom;email;formation;statut."));
 
-        doThrow(new MaxUploadSizeExceededException(10L * 1024 * 1024))
+        doThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024))
                 .when(serviceImportationParticipants).importer(any(MultipartFile.class));
         mockMvc.perform(multipart("/participants/importation")
                 .file(new MockMultipartFile("fichier", "participants.csv", "text/csv", "x".getBytes(StandardCharsets.UTF_8))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
     }
 
     @Test

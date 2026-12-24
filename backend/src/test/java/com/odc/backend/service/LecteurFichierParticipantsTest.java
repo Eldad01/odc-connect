@@ -140,13 +140,13 @@ class LecteurFichierParticipantsTest {
     }
 
     @Test
-    void refuseUnFichierDePlusDeDixMo() {
+    void refuseUnFichierDePlusDeCinqMo() {
         byte[] tropGrand = new byte[(int) LecteurFichierParticipants.TAILLE_MAX_OCTETS + 1];
         MultipartFile fichier = new MockMultipartFile("fichier", "participants.csv", "text/csv", tropGrand);
 
         assertThatThrownBy(() -> lecteur.lire(fichier))
                 .isInstanceOf(RequeteInvalideException.class)
-                .hasMessage("Le fichier ne doit pas dépasser 10 Mo.");
+                .hasMessage("Le fichier ne doit pas dépasser 5 Mo.");
         verifyNoInteractions(formationDepot);
     }
 

@@ -73,14 +73,13 @@ public class GestionnaireErreurs {
         return reponse(HttpStatus.BAD_REQUEST, "Le fichier est obligatoire.");
     }
 
-    /** 400 : fichier plus gros que la limite multipart autorisée. */
+    /**
+     * 400 : fichier plus gros que la limite multipart autorisée (5 Mo pour
+     * l'importation comme pour les attestations).
+     */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e,
-            HttpServletRequest requete) {
-        boolean attestation = requete != null && requete.getRequestURI() != null
-                && requete.getRequestURI().startsWith("/moi/");
-        return reponse(HttpStatus.BAD_REQUEST,
-                attestation ? "Le fichier ne doit pas dépasser 5 Mo." : "Le fichier ne doit pas dépasser 10 Mo.");
+    public ResponseEntity<ReponseErreur> fichierTropVolumineux(MaxUploadSizeExceededException e) {
+        return reponse(HttpStatus.BAD_REQUEST, "Le fichier ne doit pas dépasser 5 Mo.");
     }
 
     /** 400 : requête multipart mal formée. */
