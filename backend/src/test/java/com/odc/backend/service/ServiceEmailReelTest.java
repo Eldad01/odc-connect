@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,8 +22,12 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.web.util.HtmlUtils;
 import org.thymeleaf.ITemplateEngine;
 import org.thymeleaf.context.IContext;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import com.odc.backend.entite.Formation;
 import com.odc.backend.entite.Offre;
@@ -37,14 +42,15 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 
 /**
- * Tests de ServiceEmailReel, sans Gmail : l'envoyeur et les modèles sont
- * simulés (Mockito).
+ * Tests de ServiceEmailReel, sans Gmail : l'envoyeur est simulé (Mockito) ; les
+ * vrais modèles Thymeleaf de templates/emails sont remplis, et un espion
+ * Mockito vérifie quel modèle est utilisé.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class ServiceEmailReelTest {
 
     private final JavaMailSender envoyeur = mock(JavaMailSender.class);
-    private final ITemplateEngine modeles = mock(ITemplateEngine.class);
+    private final ITemplateEngine modeles = spy(moteurThymeleaf());
 
     // exécuteur « immédiat » : dans les tests, le travail confié est fait tout de
     // suite, sans fil à part
@@ -60,7 +66,6 @@ class ServiceEmailReelTest {
     @BeforeEach
     void preparer() {
         when(envoyeur.createMimeMessage()).thenAnswer(appel -> new MimeMessage(Session.getInstance(new Properties())));
-        when(modeles.process(eq("emails/email"), any(IContext.class))).thenReturn("<p>contenu</p>");
     }
 
     @Test
@@ -119,7 +124,7 @@ class ServiceEmailReelTest {
     }
 
     @Test
-    void laNotificationContientLeTitreEtLeLienDeLOffre() {
+    void laNotificationContientLeTitreEtLeLienDeLOffre() throws Exception {
         Offre offre = mock(Offre.class);
         when(offre.getId()).thenReturn(42L);
         when(offre.getTitre()).thenReturn("Stage développeur Java");
@@ -127,10 +132,68 @@ class ServiceEmailReelTest {
 
         service.envoyerNouvelleOffre(awa, offre);
 
-        ArgumentCaptor<IContext> valeurs = ArgumentCaptor.forClass(IContext.class);
-        verify(modeles).process(eq("emails/email"), valeurs.capture());
-        assertThat(valeurs.getValue().getVariable("lien")).isEqualTo("http://localhost:4200/offres/42");
-        assertThat((String) valeurs.getValue().getVariable("message")).contains("Stage développeur Java");
+        verify(modeles).process(eq("emails/nouvelle-offre"), any(IContext.class));
+        assertThat(sujetEnvoye()).isEqualTo("Nouvelle offre : Stage développeur Java");
+        assertThat(htmlEnvoye()).contains("Une nouvelle offre pour vous",
+                "Stage développeur Java (Orange) vient d'être publiée sur ODC CONNECT",
+                "href=\"http://localhost:4200/offres/42\"", "Voir l'offre");
+    }
+
+    @Test
+    void invitationAvecLePrenomEtLeLienDActivation() throws Exception {
+        service.envoyerInvitation(awa, "http://localhost:4200/activation?token=abc");
+
+        verify(modeles).process(eq("emails/invitation"), any(IContext.class));
+        assertThat(htmlEnvoye()).contains("Bienvenue Awa !", "Votre compte ODC CONNECT a été créé",
+                "valable 72 heures", "Activer mon compte",
+                "href=\"http://localhost:4200/activation?token=abc\"");
+    }
+
+    @Test
+    void reinitialisationParLAdministrateurAvecLePrenomEtLeLien() throws Exception {
+        service.envoyerReinitialisationParAdministrateur(awa, "http://localhost:4200/nouveau-mot-de-passe?token=r1");
+
+        verify(modeles).process(eq("emails/reinitialisation-administrateur"), any(IContext.class));
+        assertThat(sujetEnvoye()).isEqualTo("ODC CONNECT : choisissez un nouveau mot de passe");
+        assertThat(htmlEnvoye()).contains("Bonjour Awa,", "Un administrateur de l'ODC a lancé la réinitialisation",
+                "Choisir un nouveau mot de passe", "href=\"http://localhost:4200/nouveau-mot-de-passe?token=r1\"");
+    }
+
+    @Test
+    void motDePasseOublieAvecLePrenomEtLeLien() throws Exception {
+        service.envoyerMotDePasseOublie(awa, "http://localhost:4200/nouveau-mot-de-passe?token=o1");
+
+        verify(modeles).process(eq("emails/mot-de-passe-oublie"), any(IContext.class));
+        assertThat(sujetEnvoye()).isEqualTo("ODC CONNECT : mot de passe oublié");
+        assertThat(htmlEnvoye()).contains("Bonjour Awa,", "Vous avez demandé à réinitialiser votre mot de passe",
+                "ignorez cet e-mail", "href=\"http://localhost:4200/nouveau-mot-de-passe?token=o1\"");
+    }
+
+    @Test
+    void rappelAvecLeTitreDeLOffreEtSonLien() throws Exception {
+        Offre offre = mock(Offre.class);
+        when(offre.getId()).thenReturn(7L);
+        when(offre.getTitre()).thenReturn("Stage data");
+        when(offre.getOrganisation()).thenReturn("Orange");
+
+        service.envoyerRappel(awa, offre);
+
+        verify(modeles).process(eq("emails/rappel"), any(IContext.class));
+        assertThat(sujetEnvoye()).isEqualTo("Rappel : Stage data se termine dans 24 heures");
+        assertThat(htmlEnvoye()).contains("Plus que 24 heures pour candidater",
+                "La date limite de l'offre Stage data (Orange) arrive dans 24 heures",
+                "href=\"http://localhost:4200/offres/7\"", "Voir l'offre");
+    }
+
+    @Test
+    void chaqueModeleReprendLaMiseEnPageCommune() throws Exception {
+        service.envoyerInvitation(awa, "http://localhost:4200/activation?token=abc");
+
+        assertThat(htmlEnvoye()).startsWith("<!DOCTYPE html>")
+                .contains("<title>Bienvenue Awa !</title>", "background:#ff7900",
+                        "Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur",
+                        "Orange Digital Center Ouagadougou")
+                .doesNotContain("th:fragment", "th:replace", "xmlns:th", "Mise en page commune");
     }
 
     @Test
@@ -140,20 +203,26 @@ class ServiceEmailReelTest {
 
         service.reponseVerification(awa, periode);
 
-        assertThat(messageEnvoye()).contains("a validé", "Développement web", "(du 06/01/2025 au 27/06/2025)");
-        ArgumentCaptor<MimeMessage> capture = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(envoyeur).send(capture.capture());
-        assertThat(capture.getValue().getSubject()).contains("validée");
+        verify(modeles).process(eq("emails/reponse-verification"), any(IContext.class));
+        assertThat(htmlEnvoye()).contains("Bonjour Awa,",
+                "a validé votre formation « Développement web (du 06/01/2025 au 27/06/2025) »",
+                "Vous recevrez désormais les offres", "href=\"http://localhost:4200/profil\"")
+                .doesNotContain("Motif");
+        assertThat(sujetEnvoye()).contains("validée");
     }
 
     @Test
-    void periodeRefuseeAvecLeMotif() {
+    void periodeRefuseeAvecLeMotif() throws Exception {
         PeriodeParcours periode = periode();
         periode.refuser("L'attestation est illisible.");
 
         service.reponseVerification(awa, periode);
 
-        assertThat(messageEnvoye()).contains("n'a pas validé", "Motif : L'attestation est illisible.");
+        verify(modeles).process(eq("emails/reponse-verification"), any(IContext.class));
+        assertThat(htmlEnvoye()).contains("n'a pas validé", "Motif : L'attestation est illisible.",
+                "Vous pouvez corriger votre déclaration depuis votre profil")
+                .doesNotContain("Vous recevrez désormais");
+        assertThat(sujetEnvoye()).contains("n'a pas été validée");
     }
 
     /**
@@ -166,10 +235,30 @@ class ServiceEmailReelTest {
                 true);
     }
 
-    /** Le texte « message » donné au modèle email.html. */
-    private String messageEnvoye() {
-        ArgumentCaptor<IContext> valeurs = ArgumentCaptor.forClass(IContext.class);
-        verify(modeles).process(eq("emails/email"), valeurs.capture());
-        return (String) valeurs.getValue().getVariable("message");
+    /** Le HTML de l'e-mail envoyé, entités (&#39; …) décodées pour la lecture. */
+    private String htmlEnvoye() throws Exception {
+        return HtmlUtils.htmlUnescape((String) mailEnvoye().getContent());
+    }
+
+    private String sujetEnvoye() throws Exception {
+        return mailEnvoye().getSubject();
+    }
+
+    private MimeMessage mailEnvoye() {
+        ArgumentCaptor<MimeMessage> capture = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(envoyeur).send(capture.capture());
+        return capture.getValue();
+    }
+
+    /** Le même moteur que Spring Boot : modèles lus dans src/main/resources/templates. */
+    private static ITemplateEngine moteurThymeleaf() {
+        ClassLoaderTemplateResolver resolveur = new ClassLoaderTemplateResolver();
+        resolveur.setPrefix("templates/");
+        resolveur.setSuffix(".html");
+        resolveur.setTemplateMode(TemplateMode.HTML);
+        resolveur.setCharacterEncoding("UTF-8");
+        SpringTemplateEngine moteur = new SpringTemplateEngine();
+        moteur.setTemplateResolver(resolveur);
+        return moteur;
     }
 }

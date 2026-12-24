@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Rappel 24 heures avant la date limite d'une offre (RG 08). */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page('Plus que 24 heures pour candidater', ~{::contenu}, ${'Voir l''offre'}, ${lien})}">
+<body>
+<th:block th:fragment="contenu">La date limite de l'offre [[${titreOffre}]] ([[${organisation}]]) arrive dans 24 heures. Ne la manquez pas !</th:block>
+</body>
+</html>

@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Invitation d'un participant : lien d'activation du compte (72 heures). */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page(${'Bienvenue ' + prenom + ' !'}, ~{::contenu}, 'Activer mon compte', ${lien})}">
+<body>
+<th:block th:fragment="contenu">Votre compte ODC CONNECT a été créé. Cliquez sur le bouton pour choisir votre mot de passe. Ce lien est valable 72 heures et ne sert qu'une seule fois.</th:block>
+</body>
+</html>

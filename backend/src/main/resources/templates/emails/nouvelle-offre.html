@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Nouvelle offre qui correspond à une formation du participant (US 05). */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page('Une nouvelle offre pour vous', ~{::contenu}, ${'Voir l''offre'}, ${lien})}">
+<body>
+<th:block th:fragment="contenu">[[${titreOffre}]] ([[${organisation}]]) vient d'être publiée sur ODC CONNECT et correspond à une de vos formations.</th:block>
+</body>
+</html>
