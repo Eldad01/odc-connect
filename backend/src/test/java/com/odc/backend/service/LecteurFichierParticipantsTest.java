@@ -107,6 +107,39 @@ class LecteurFichierParticipantsTest {
     }
 
     @Test
+    void litUnCsvProcheDeCinqMoAvecBeaucoupDeLignesSansErreurMemoireEtRapidement() {
+        when(formationDepot.findAllByOrderByIntituleAsc())
+                .thenReturn(List.of(new Formation("Développement web")));
+        StringBuilder contenu = new StringBuilder("nom;prenom;email;formation;statut\n");
+        // Chaque ligne contient un « é » (2 octets en UTF-8) : 5 000 000 caractères
+        // donnent donc un fichier d'environ 5 075 000 octets, proche de 5 Mo.
+        int tailleCible = 5_000_000;
+        int nombreLignes = 0;
+        while (contenu.length() < tailleCible) {
+            nombreLignes++;
+            contenu.append("Nom").append(nombreLignes)
+                    .append(";Prenom").append(nombreLignes)
+                    .append(";participant").append(nombreLignes).append("@exemple.com;Développement web;EN_COURS\n");
+        }
+        byte[] octets = contenu.toString().getBytes(StandardCharsets.UTF_8);
+        assertThat(octets.length)
+                .as("taille du fichier CSV (octets)")
+                .isBetween(5_000_000, 5 * 1024 * 1024);
+
+        long debut = System.nanoTime();
+        ResultatLectureParticipants resultat = lecteur.lire(
+                new MockMultipartFile("fichier", "gros-import.csv", "text/csv", octets));
+        long dureeMs = (System.nanoTime() - debut) / 1_000_000;
+
+        assertThat(resultat.lignesValides()).hasSize(nombreLignes);
+        assertThat(resultat.lignesRefusees()).isEmpty();
+        assertThat(dureeMs)
+                .as("durée de lecture de %d lignes (ms)", nombreLignes)
+                .isLessThan(10_000L);
+        verify(formationDepot, times(1)).findAllByOrderByIntituleAsc();
+    }
+
+    @Test
     void refuseUnFichierDePlusDeDixMo() {
         byte[] tropGrand = new byte[(int) LecteurFichierParticipants.TAILLE_MAX_OCTETS + 1];
         MultipartFile fichier = new MockMultipartFile("fichier", "participants.csv", "text/csv", tropGrand);

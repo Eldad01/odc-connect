@@ -48,6 +48,7 @@ import com.odc.backend.entite.StatutParcours;
 import com.odc.backend.entite.StatutVerification;
 import com.odc.backend.entite.TypeFichier;
 import com.odc.backend.entite.Utilisateur;
+import com.odc.backend.service.StockageAttestations;
 
 /**
  * Tests d'integration des formations suivies du participant (US 10, tache 4)
@@ -179,6 +180,126 @@ class ParcoursEndpointsTest {
         assertThat(attestation.getTypeFichier()).isEqualTo(TypeFichier.PNG);
         assertThat(attestation.getEmplacement()).endsWith(".png");
         assertThat(dossier().resolve(attestation.getEmplacement())).exists();
+    }
+
+    @Test
+    void declarerUneAttestationDeCinqMoExactementEstAccepteeEtStockeeSurDisque() throws Exception {
+        Utilisateur awa = participant("awa@exemple.com");
+        Formation web = formation("Développement web");
+        byte[] contenu = new byte[(int) StockageAttestations.TAILLE_MAX];
+        System.arraycopy(CONTENU_PDF, 0, contenu, 0, CONTENU_PDF.length);
+
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(fichierPdf("attestation-limite.pdf", contenu))
+                .param("formationId", web.getId().toString())
+                .param("statut", "TERMINEE")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.verification").value("EN_ATTENTE"));
+
+        PeriodeParcours periode = parcoursDuParticipant(awa).get(0).getPeriodes().get(0);
+        Attestation attestation = attestationDe(periode);
+        assertThat(attestation.getTypeFichier()).isEqualTo(TypeFichier.PDF);
+        assertThat(attestation.getTaille()).isEqualTo(StockageAttestations.TAILLE_MAX);
+        assertThat(attestation.getNomOrigine()).isEqualTo("attestation-limite.pdf");
+        Path fichier = dossier().resolve(attestation.getEmplacement());
+        assertThat(fichier).exists();
+        assertThat(Files.size(fichier)).isEqualTo(StockageAttestations.TAILLE_MAX);
+    }
+
+    @Test
+    void declarerAvecDesFormatsNonAutorisesMemesRenommesEnJpgOuPngRenvoie400SansRienEnregistrer()
+            throws Exception {
+        Utilisateur awa = participant("awa@exemple.com");
+        Formation web = formation("Développement web");
+        long fichiersAvant = fichiersDansDossier();
+
+        byte[] gif = "GIF89a....".getBytes(StandardCharsets.ISO_8859_1);
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(new MockMultipartFile("fichier", "photo.jpg", "image/jpeg", gif))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message")
+                        .value("Le fichier doit être une attestation PDF, JPG ou PNG."));
+
+        byte[] html = "<html><body>fausse attestation</body></html>"
+                .getBytes(StandardCharsets.UTF_8);
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(new MockMultipartFile("fichier", "capture.png", "image/png", html))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message")
+                        .value("Le fichier doit être une attestation PDF, JPG ou PNG."));
+
+        byte[] texte = "ceci n'est pas une image".getBytes(StandardCharsets.UTF_8);
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(new MockMultipartFile("fichier", "photo.jpeg", "image/jpeg", texte))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Le fichier doit être une attestation PDF, JPG ou PNG."));
+
+        assertThat(parcoursDuParticipant(awa)).isEmpty();
+        assertThat(attestationDepot.count()).isZero();
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
+    }
+
+    @Test
+    void modifierAvecUnFichierTropGrosOuMauvaisFormatConserveLAncienneAttestation() throws Exception {
+        Utilisateur awa = participant("awa@exemple.com");
+        Formation web = formation("Développement web");
+        Parcours parcours = enregistrerParcours(awa, web, StatutParcours.EN_COURS,
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 6, 30), StatutVerification.REFUSE,
+                "Attestation illisible.");
+        PeriodeParcours periode = parcours.getPeriodes().get(0);
+        String emplacement = "ancienne-" + UUID.randomUUID() + ".pdf";
+        Files.createDirectories(dossier());
+        Files.write(dossier().resolve(emplacement), CONTENU_PDF);
+        attestationDepot.saveAndFlush(new Attestation(periode, "ancienne.pdf", TypeFichier.PDF,
+                CONTENU_PDF.length, emplacement));
+        long fichiersAvant = fichiersDansDossier();
+
+        byte[] tropGros = new byte[(int) StockageAttestations.TAILLE_MAX + 1];
+        System.arraycopy(CONTENU_PDF, 0, tropGros, 0, CONTENU_PDF.length);
+        mockMvc.perform(multipart(HttpMethod.PUT, "/moi/periodes/" + periode.getId())
+                .file(fichierPdf("trop-gros.pdf", tropGros))
+                .param("dateDebut", "2024-02-01")
+                .param("dateFin", "2024-07-31")
+                .param("statut", "TERMINEE")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+
+        mockMvc.perform(multipart(HttpMethod.PUT, "/moi/periodes/" + periode.getId())
+                .file(fichierPdf("faux.pdf", "ceci n'est pas un pdf".getBytes(StandardCharsets.UTF_8)))
+                .param("dateDebut", "2024-02-01")
+                .param("dateFin", "2024-07-31")
+                .param("statut", "TERMINEE")
+                .with(participantConnecte("awa@exemple.com")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message")
+                        .value("Le fichier doit être une attestation PDF, JPG ou PNG."));
+
+        PeriodeParcours intacte = periodeParcoursDepot.findById(periode.getId()).orElseThrow();
+        assertThat(intacte.getStatut()).isEqualTo(StatutParcours.EN_COURS);
+        assertThat(intacte.getDateDebut()).isEqualTo(LocalDate.of(2024, 1, 1));
+        assertThat(intacte.getVerification()).isEqualTo(StatutVerification.REFUSE);
+        assertThat(intacte.getMotifRefus()).isEqualTo("Attestation illisible.");
+        Attestation ancienne = attestationDe(intacte);
+        assertThat(ancienne.getNomOrigine()).isEqualTo("ancienne.pdf");
+        assertThat(ancienne.getEmplacement()).isEqualTo(emplacement);
+        assertThat(Files.readAllBytes(dossier().resolve(emplacement))).isEqualTo(CONTENU_PDF);
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
     }
 
     @Test

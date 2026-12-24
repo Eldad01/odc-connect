@@ -9,9 +9,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -126,22 +123,6 @@ public class GestionnaireErreurs {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ReponseErreur> methodeRefusee(HttpRequestMethodNotSupportedException e) {
         return reponse(HttpStatus.METHOD_NOT_ALLOWED, "Méthode " + e.getMethod() + " non autorisée sur cette adresse.");
-    }
-
-    /**
-     * 401 pour un appelant anonyme (authentification requise), 403 pour un
-     * utilisateur identifié sans le droit nécessaire. Complète le point d'entrée
-     * d'authentification de la chaîne JWT d'Isabelle sans le court-circuiter.
-     */
-    @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ReponseErreur> accesRefuse(AccessDeniedException e) {
-        Authentication authentification = SecurityContextHolder.getContext().getAuthentication();
-        boolean anonyme = authentification == null
-                || !authentification.isAuthenticated()
-                || authentification instanceof AnonymousAuthenticationToken;
-        return anonyme
-                ? reponse(HttpStatus.UNAUTHORIZED, "Authentification requise.")
-                : reponse(HttpStatus.FORBIDDEN, "Vous n'avez pas le droit d'effectuer cette action.");
     }
 
     /** 409 : la base refuse l'opération (doublon, élément encore utilisé). */

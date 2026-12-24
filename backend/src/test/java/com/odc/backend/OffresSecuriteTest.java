@@ -1,11 +1,10 @@
 package com.odc.backend;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,18 +12,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * Vérifie la vraie chaîne de filtres Spring Security (contrairement aux tests
- * fonctionnels qui la désactivent). Documente aussi l'intégration attendue de la
- * configuration JWT d'Isabelle : CSRF doit être désactivé pour une API stateless.
+ * Vérifie les droits des endpoints /offres avec la vraie chaîne de filtres JWT
+ * (contrairement aux tests fonctionnels qui la désactivent). Le jeton est
+ * simulé avec jwt() de spring-security-test : e-mail dans "sub", rôle en autorité.
  */
-@SpringBootTest(properties = {
-        "spring.security.user.name=admin-test",
-        "spring.security.user.password=motdepasse-test",
-        "spring.security.user.roles=ADMIN"
-})
+@SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class OffresSecuriteTest {
@@ -33,31 +30,32 @@ class OffresSecuriteTest {
     private MockMvc mockMvc;
 
     @Test
-    void refuseToutAccesAnonymeAuxOffres() throws Exception {
+    void sansJetonLaLectureDesOffresDonne401() throws Exception {
         mockMvc.perform(get("/offres").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
         mockMvc.perform(get("/offres/1").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
     }
 
     @Test
-    void accepteUneLectureAuthentifieeAvecLaChaineDeFiltresActive() throws Exception {
-        mockMvc.perform(get("/offres").header("Authorization", authentificationBasic())
-                .accept(MediaType.APPLICATION_JSON))
+    void unParticipantConnecteLitLaListeDesOffres() throws Exception {
+        mockMvc.perform(get("/offres").with(participant()).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
     }
 
     @Test
-    void refuseUneEcritureSansJetonCsrfAvecLaChaineParDefaut() throws Exception {
-        mockMvc.perform(post("/offres").header("Authorization", authentificationBasic())
+    void unParticipantNePeutPasPublierUneOffre() throws Exception {
+        mockMvc.perform(post("/offres").with(participant())
                 .accept(MediaType.APPLICATION_JSON)
                 .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
     }
 
-    private String authentificationBasic() {
-        String encode = Base64.getEncoder().encodeToString(
-                "admin-test:motdepasse-test".getBytes(StandardCharsets.UTF_8));
-        return "Basic " + encode;
+    private static RequestPostProcessor participant() {
+        return jwt().jwt(jeton -> jeton.subject("awa@exemple.com").claim("role", "PARTICIPANT"))
+                .authorities(new SimpleGrantedAuthority("ROLE_PARTICIPANT"));
     }
 }
