@@ -21,8 +21,10 @@ public record OffreModificationPartielleRequete(
 
         TypeOffre typeContrat,
 
+        @Size(max = 10000, message = "La description ne doit pas dépasser 10 000 caractères.")
         String description,
 
+        @Size(max = 5000, message = "Les compétences requises ne doivent pas dépasser 5 000 caractères.")
         String competencesRequises,
 
         @Size(max = 255, message = "Le contact de candidature ne doit pas dépasser 255 caractères.")
