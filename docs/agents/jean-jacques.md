@@ -21,8 +21,8 @@ Lis d'abord `AGENTS.md` à la racine du dépôt : ses règles s'appliquent à to
 - `pom.xml` : `org.apache.commons:commons-csv` et `org.apache.poi:poi-ooxml` (dernières versions stables, numéro de version obligatoire car Spring Boot ne les gère pas).
 - `application.properties` :
   ```properties
-  spring.servlet.multipart.max-file-size=5MB
-  spring.servlet.multipart.max-request-size=6MB
+  spring.servlet.multipart.max-file-size=10MB
+  spring.servlet.multipart.max-request-size=12MB
   app.attestations.dossier=${ATTESTATIONS_DOSSIER:./donnees/attestations}
   ```
 - `.gitignore` : la ligne `backend/donnees/` (les attestations ne vont jamais dans Git).
