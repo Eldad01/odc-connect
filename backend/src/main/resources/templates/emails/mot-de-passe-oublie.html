@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Mot de passe oublié : lien de réinitialisation demandé par l'utilisateur. */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page(${'Bonjour ' + prenom + ','}, ~{::contenu}, 'Choisir un nouveau mot de passe', ${lien})}">
+<body>
+<th:block th:fragment="contenu">Vous avez demandé à réinitialiser votre mot de passe. Ce lien est valable une heure et ne sert qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.</th:block>
+</body>
+</html>

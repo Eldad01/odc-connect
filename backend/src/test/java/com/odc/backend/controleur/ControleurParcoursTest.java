@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +40,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.odc.backend.ConnexionSimulee;
+import com.odc.backend.SecuriteDesMethodesPourTests;
 import com.odc.backend.dto.FormationReponse;
 import com.odc.backend.dto.ParcoursReponse;
 import com.odc.backend.dto.PeriodeParcoursReponse;
@@ -56,6 +59,7 @@ import com.odc.backend.service.ServiceParcours;
  */
 @WebMvcTest(ControleurParcours.class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(SecuriteDesMethodesPourTests.class)
 class ControleurParcoursTest {
 
     @Autowired
@@ -90,14 +94,33 @@ class ControleurParcoursTest {
     }
 
     @Test
-    void listeSansParticipantConnecteRenvoie404() throws Exception {
-        when(serviceParcours.lister(isNull(), any(Pageable.class)))
+    void listeAvecUnParticipantConnecteInconnuEnBaseRenvoie404() throws Exception {
+        when(serviceParcours.lister(argThat(p -> p != null && "inconnu@exemple.com".equals(p.getName())),
+                any(Pageable.class)))
                 .thenThrow(new RessourceIntrouvableException("Participant connecté introuvable."));
 
-        mockMvc.perform(get("/moi/parcours"))
+        mockMvc.perform(get("/moi/parcours").with(participant("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("Participant connecté introuvable."));
+    }
+
+    @Test
+    void sansUtilisateurConnecteRenvoie401SansAppelerLeService() throws Exception {
+        mockMvc.perform(get("/moi/parcours"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+        verifyNoInteractions(serviceParcours);
+    }
+
+    @Test
+    void unAdministrateurRecoit403SansAppelerLeService() throws Exception {
+        mockMvc.perform(get("/moi/parcours").with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(delete("/moi/periodes/21").with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(serviceParcours);
     }
 
     @Test
@@ -199,7 +222,7 @@ class ControleurParcoursTest {
                 .andExpect(jsonPath("$.message")
                         .value("Le fichier doit être une attestation PDF, JPG ou PNG."));
 
-        doThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024))
+        doThrow(new MaxUploadSizeExceededException(10L * 1024 * 1024))
                 .when(serviceParcours).declarer(any(Principal.class), any(), any(), any(),
                         any(StatutParcours.class), anyBoolean(), any(MultipartFile.class));
         mockMvc.perform(multipart("/moi/parcours")
@@ -208,7 +231,7 @@ class ControleurParcoursTest {
                 .param("statut", "EN_COURS")
                 .with(participant("awa@exemple.com")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
     }
 
     @Test
@@ -304,9 +327,6 @@ class ControleurParcoursTest {
     }
 
     private static RequestPostProcessor participant(String email) {
-        return requete -> {
-            requete.setUserPrincipal(() -> email);
-            return requete;
-        };
+        return ConnexionSimulee.participant(email);
     }
 }

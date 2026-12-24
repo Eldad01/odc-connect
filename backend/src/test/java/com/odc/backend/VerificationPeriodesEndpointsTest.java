@@ -67,6 +67,10 @@ import com.odc.backend.service.ServiceEmail;
 @Transactional
 class VerificationPeriodesEndpointsTest {
 
+    /** Message commun de GestionnaireErreurs quand @PreAuthorize refuse le rôle. */
+    private static final String MESSAGE_ROLE_REFUSE =
+            "Accès refusé : vous n'avez pas le droit d'effectuer cette action.";
+
     private static final Path DOSSIER_ATTESTATIONS = creerDossierTemporaire();
     private static final byte[] CONTENU_PDF = "%PDF-1.7\n% attestation de test\n"
             .getBytes(StandardCharsets.ISO_8859_1);
@@ -124,7 +128,7 @@ class VerificationPeriodesEndpointsTest {
         parcoursDepot.saveAndFlush(parcoursRefuse);
 
         mockMvc.perform(get("/periodes").param("verification", "EN_ATTENTE")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.size").value(20))
@@ -149,14 +153,14 @@ class VerificationPeriodesEndpointsTest {
 
         mockMvc.perform(get("/periodes").param("verification", "EN_ATTENTE")
                 .param("size", "1").param("page", "1")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(premierParcours.getId()));
 
         mockMvc.perform(get("/periodes").param("verification", "EN_ATTENTE")
-                .param("size", "500").with(participantConnecte("admin@odc.bf")))
+                .param("size", "500").with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.size").value(100))
                 .andExpect(jsonPath("$.content.length()").value(2));
@@ -177,7 +181,7 @@ class VerificationPeriodesEndpointsTest {
                 LocalDate.of(2026, 1, 5), null, StatutVerification.EN_ATTENTE, null);
         parcoursDepot.saveAndFlush(parcours);
 
-        mockMvc.perform(get("/periodes").with(participantConnecte("admin@odc.bf")))
+        mockMvc.perform(get("/periodes").with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(3))
                 .andExpect(jsonPath("$.content[0].id").value(validee.getId()))
@@ -185,7 +189,7 @@ class VerificationPeriodesEndpointsTest {
                 .andExpect(jsonPath("$.content[2].id").value(enAttente.getId()));
 
         mockMvc.perform(get("/periodes").param("verification", "REFUSE")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(refusee.getId()))
@@ -208,11 +212,11 @@ class VerificationPeriodesEndpointsTest {
         parcoursDepot.saveAndFlush(parcoursAutre);
         ajouterAttestation(periodeAutre, "attestation.pdf", CONTENU_PDF);
 
+        // refus par @PreAuthorize (rôle PARTICIPANT), avec le message commun des 403
         mockMvc.perform(get("/periodes").with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message")
-                        .value("Accès refusé : cette action est réservée à un administrateur."));
+                .andExpect(jsonPath("$.message").value(MESSAGE_ROLE_REFUSE));
 
         mockMvc.perform(patch("/periodes/" + periodeAutre.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -220,8 +224,7 @@ class VerificationPeriodesEndpointsTest {
                 .with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message")
-                        .value("Accès refusé : cette action est réservée à un administrateur."));
+                .andExpect(jsonPath("$.message").value(MESSAGE_ROLE_REFUSE));
 
         mockMvc.perform(get("/periodes/" + periodeAutre.getId() + "/attestation")
                 .with(participantConnecte("awa@exemple.com")))
@@ -237,7 +240,7 @@ class VerificationPeriodesEndpointsTest {
     }
 
     @Test
-    void sansUtilisateurConnecteLesEndpointsRenvoient404() throws Exception {
+    void sansUtilisateurConnecteLesEndpointsRenvoient401SansRienModifier() throws Exception {
         admin();
         Utilisateur awa = participant("awa@exemple.com");
         Formation web = formation("Développement web");
@@ -247,17 +250,44 @@ class VerificationPeriodesEndpointsTest {
         parcoursDepot.saveAndFlush(parcours);
 
         mockMvc.perform(get("/periodes"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+        mockMvc.perform(patch("/periodes/" + periode.getId() + "/verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"verification\":\"VALIDE\"}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/periodes/" + periode.getId() + "/attestation"))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(periodeParcoursDepot.findById(periode.getId()).orElseThrow().getVerification())
+                .isEqualTo(StatutVerification.EN_ATTENTE);
+        verifyNoInteractions(serviceEmail);
+    }
+
+    @Test
+    void utilisateurConnecteInconnuEnBaseRenvoie404() throws Exception {
+        admin();
+        Utilisateur awa = participant("awa@exemple.com");
+        Formation web = formation("Développement web");
+        Parcours parcours = new Parcours(awa, web);
+        PeriodeParcours periode = ajouterPeriode(parcours, StatutParcours.EN_COURS, null, null,
+                StatutVerification.EN_ATTENTE, null);
+        parcoursDepot.saveAndFlush(parcours);
+
+        mockMvc.perform(get("/periodes").with(ConnexionSimulee.admin("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("Administrateur connecté introuvable."));
 
         mockMvc.perform(patch("/periodes/" + periode.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"verification\":\"VALIDE\"}"))
+                .content("{\"verification\":\"VALIDE\"}")
+                .with(ConnexionSimulee.admin("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Administrateur connecté introuvable."));
 
-        mockMvc.perform(get("/periodes/" + periode.getId() + "/attestation"))
+        mockMvc.perform(get("/periodes/" + periode.getId() + "/attestation")
+                .with(participantConnecte("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Utilisateur connecté introuvable."));
         verifyNoInteractions(serviceEmail);
@@ -279,7 +309,7 @@ class VerificationPeriodesEndpointsTest {
         mockMvc.perform(patch("/periodes/" + periode.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"VALIDE\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(periode.getId()))
                 .andExpect(jsonPath("$.verification").value("VALIDE"))
@@ -313,7 +343,7 @@ class VerificationPeriodesEndpointsTest {
         mockMvc.perform(patch("/periodes/" + aRefuser.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"REFUSE\",\"motifRefus\":\"  Attestation illisible.  \"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.verification").value("REFUSE"))
                 .andExpect(jsonPath("$.motifRefus").value("Attestation illisible."))
@@ -346,26 +376,26 @@ class VerificationPeriodesEndpointsTest {
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"REFUSE\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message").value("Le motif du refus est obligatoire."));
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"REFUSE\",\"motifRefus\":\"   \"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Le motif du refus est obligatoire."));
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"EN_ATTENTE\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("La décision doit être VALIDE ou REFUSE."));
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Certains champs sont invalides."))
                 .andExpect(jsonPath("$.champs[0].champ").value("verification"))
@@ -373,19 +403,19 @@ class VerificationPeriodesEndpointsTest {
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"REFUSE\",\"motifRefus\":\"" + "a".repeat(501) + "\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Certains champs sont invalides."))
                 .andExpect(jsonPath("$.champs[0].champ").value("motifRefus"));
 
         mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"INCONNU\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Le corps de la requête est absent ou mal formé."));
 
         mockMvc.perform(patch(url).contentType(MediaType.TEXT_PLAIN).content("{}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value(415))
                 .andExpect(jsonPath("$.message").value("Le contenu de la requête doit être au format JSON."));
@@ -411,7 +441,7 @@ class VerificationPeriodesEndpointsTest {
         mockMvc.perform(patch("/periodes/999999/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"VALIDE\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("Période introuvable."));
@@ -419,7 +449,7 @@ class VerificationPeriodesEndpointsTest {
         mockMvc.perform(patch("/periodes/" + dejaValidee.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"REFUSE\",\"motifRefus\":\"Nouveau motif.\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(409))
                 .andExpect(jsonPath("$.message").value("Cette période a déjà été vérifiée."));
@@ -427,7 +457,7 @@ class VerificationPeriodesEndpointsTest {
         mockMvc.perform(patch("/periodes/" + dejaRefusee.getId() + "/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"verification\":\"VALIDE\"}")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Cette période a déjà été vérifiée."));
 
@@ -461,7 +491,7 @@ class VerificationPeriodesEndpointsTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().bytes(CONTENU_PDF));
 
-        mockMvc.perform(get(url).with(participantConnecte("admin@odc.bf")))
+        mockMvc.perform(get(url).with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PDF_VALUE))
                 .andExpect(content().bytes(CONTENU_PDF));
@@ -493,7 +523,7 @@ class VerificationPeriodesEndpointsTest {
                     secret.length, "../" + nomVoisin));
 
             mockMvc.perform(get("/periodes/" + periode.getId() + "/attestation")
-                    .with(participantConnecte("admin@odc.bf")))
+                    .with(ConnexionSimulee.admin("admin@odc.bf")))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value(404))
                     .andExpect(jsonPath("$.message").value("Le fichier de l'attestation est introuvable."));
@@ -517,18 +547,18 @@ class VerificationPeriodesEndpointsTest {
                 CONTENU_PDF.length, "fichier-absent-" + UUID.randomUUID() + ".pdf"));
 
         mockMvc.perform(get("/periodes/" + sansAttestation.getId() + "/attestation")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("Attestation introuvable."));
 
         mockMvc.perform(get("/periodes/" + fichierManquant.getId() + "/attestation")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Le fichier de l'attestation est introuvable."));
 
         mockMvc.perform(get("/periodes/999999/attestation")
-                .with(participantConnecte("admin@odc.bf")))
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Période introuvable."));
     }
@@ -588,9 +618,6 @@ class VerificationPeriodesEndpointsTest {
     }
 
     private static RequestPostProcessor participantConnecte(String email) {
-        return requete -> {
-            requete.setUserPrincipal(() -> email);
-            return requete;
-        };
+        return ConnexionSimulee.participant(email);
     }
 }

@@ -2,7 +2,9 @@ package com.odc.backend.service;
 
 import java.io.UnsupportedEncodingException;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,51 +67,37 @@ public class ServiceEmailReel implements ServiceEmail {
     @Async
     @Override
     public void envoyerInvitation(Utilisateur participant, String lienActivation) {
-        envoyer(participant.getEmail(), "Bienvenue sur ODC CONNECT : activez votre compte",
-                "Bienvenue " + participant.getPrenom() + " !",
-                "Votre compte ODC CONNECT a été créé. Cliquez sur le bouton pour choisir votre mot de passe. "
-                        + "Ce lien est valable 72 heures et ne sert qu'une seule fois.",
-                "Activer mon compte", lienActivation);
+        envoyer(participant.getEmail(), "Bienvenue sur ODC CONNECT : activez votre compte", "emails/invitation",
+                Map.of("prenom", participant.getPrenom(), "lien", lienActivation));
     }
 
     @Async
     @Override
     public void envoyerReinitialisationParAdministrateur(Utilisateur participant, String lienReinitialisation) {
         envoyer(participant.getEmail(), "ODC CONNECT : choisissez un nouveau mot de passe",
-                "Bonjour " + participant.getPrenom() + ",",
-                "Un administrateur de l'ODC a lancé la réinitialisation de votre mot de passe. "
-                        + "Cliquez sur le bouton pour en choisir un nouveau. Ce lien est valable une heure.",
-                "Choisir un nouveau mot de passe", lienReinitialisation);
+                "emails/reinitialisation-administrateur",
+                Map.of("prenom", participant.getPrenom(), "lien", lienReinitialisation));
     }
 
     @Async
     @Override
     public void envoyerMotDePasseOublie(Utilisateur utilisateur, String lienReinitialisation) {
-        envoyer(utilisateur.getEmail(), "ODC CONNECT : mot de passe oublié",
-                "Bonjour " + utilisateur.getPrenom() + ",",
-                "Vous avez demandé à réinitialiser votre mot de passe. Ce lien est valable une heure "
-                        + "et ne sert qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.",
-                "Choisir un nouveau mot de passe", lienReinitialisation);
+        envoyer(utilisateur.getEmail(), "ODC CONNECT : mot de passe oublié", "emails/mot-de-passe-oublie",
+                Map.of("prenom", utilisateur.getPrenom(), "lien", lienReinitialisation));
     }
 
     @Async
     @Override
     public void envoyerNouvelleOffre(Utilisateur participant, Offre offre) {
-        envoyer(participant.getEmail(), "Nouvelle offre : " + offre.getTitre(),
-                "Une nouvelle offre pour vous",
-                offre.getTitre() + " (" + offre.getOrganisation() + ") vient d'être publiée sur ODC CONNECT "
-                        + "et correspond à une de vos formations.",
-                "Voir l'offre", lienOffre(offre));
+        envoyer(participant.getEmail(), "Nouvelle offre : " + offre.getTitre(), "emails/nouvelle-offre",
+                variablesOffre(offre));
     }
 
     @Async
     @Override
     public void envoyerRappel(Utilisateur participant, Offre offre) {
         envoyer(participant.getEmail(), "Rappel : " + offre.getTitre() + " se termine dans 24 heures",
-                "Plus que 24 heures pour candidater",
-                "La date limite de l'offre " + offre.getTitre() + " (" + offre.getOrganisation()
-                        + ") arrive dans 24 heures. Ne la manquez pas !",
-                "Voir l'offre", lienOffre(offre));
+                "emails/rappel", variablesOffre(offre));
     }
 
     /**
@@ -121,32 +109,27 @@ public class ServiceEmailReel implements ServiceEmail {
     public void reponseVerification(Utilisateur participant, PeriodeParcours periode) {
         String formation = periode.getParcours().getFormation().getIntitule() + texteDates(periode);
         String destinataire = participant.getEmail();
-        String titre = "Bonjour " + participant.getPrenom() + ",";
         boolean validee = periode.getVerification() == StatutVerification.VALIDE;
         String sujet = validee ? "ODC CONNECT : votre formation a été validée"
                 : "ODC CONNECT : votre formation n'a pas été validée";
-        String message = validee
-                ? "L'administrateur de l'ODC a validé votre formation « " + formation + " ». "
-                        + "Vous recevrez désormais les offres qui concernent cette formation."
-                : "L'administrateur de l'ODC n'a pas validé votre formation « " + formation + " ». "
-                        + "Motif : " + periode.getMotifRefus() + " Vous pouvez corriger votre déclaration "
-                        + "depuis votre profil.";
-        String lien = urlFrontend + "/profil";
-        executeur.execute(() -> envoyer(destinataire, sujet, titre, message, "Voir mon profil", lien));
+        Map<String, Object> variables = new HashMap<>(); // HashMap : le motif est vide si la période est validée
+        variables.put("prenom", participant.getPrenom());
+        variables.put("validee", validee);
+        variables.put("formation", formation);
+        variables.put("motif", periode.getMotifRefus());
+        variables.put("lien", urlFrontend + "/profil");
+        executeur.execute(() -> envoyer(destinataire, sujet, "emails/reponse-verification", variables));
     }
 
     /**
-     * Remplit le modèle email.html puis l'envoie ; 3 nouveaux essais en cas
+     * Remplit le modèle du type d'e-mail (dossier templates/emails, mise en page
+     * commune emails/mise-en-page.html) puis l'envoie ; 3 nouveaux essais en cas
      * d'échec.
      */
-    private void envoyer(String destinataire, String sujet, String titre, String message, String texteBouton,
-            String lien) {
+    private void envoyer(String destinataire, String sujet, String modele, Map<String, Object> variables) {
         Context valeurs = new Context(Locale.FRENCH);
-        valeurs.setVariable("titre", titre);
-        valeurs.setVariable("message", message);
-        valeurs.setVariable("texteBouton", texteBouton);
-        valeurs.setVariable("lien", lien);
-        String html = modeles.process("emails/email", valeurs);
+        valeurs.setVariables(variables);
+        String html = modeles.process(modele, valeurs);
 
         for (int essai = 0; essai <= NOMBRE_RELANCES; essai++) {
             try {
@@ -159,20 +142,47 @@ public class ServiceEmailReel implements ServiceEmail {
                 envoyeur.send(mail);
                 return;
             } catch (MailException | MessagingException | UnsupportedEncodingException e) {
+                boolean quota = estErreurDeQuota(e);
                 if (essai == NOMBRE_RELANCES) {
-                    journal.error("Echec definitif de l'e-mail « {} » apres {} essais : {}", sujet,
-                            NOMBRE_RELANCES + 1, e.getMessage());
+                    if (quota) {
+                        journal.error("Quota d'envoi Gmail atteint (500 destinataires par jour pour un compte "
+                                + "gratuit) : l'e-mail « {} » n'est pas parti apres {} essais.", sujet,
+                                NOMBRE_RELANCES + 1);
+                    } else {
+                        journal.error("Echec definitif de l'e-mail « {} » apres {} essais : {}", sujet,
+                                NOMBRE_RELANCES + 1, e.getMessage());
+                    }
                     return;
                 }
-                journal.warn("Echec de l'e-mail « {} » (essai {}), nouvel essai dans {} ms", sujet, essai + 1,
-                        delaiRelanceMs);
+                journal.warn("Echec de l'e-mail « {} » (essai {}{}), nouvel essai dans {} ms", sujet, essai + 1,
+                        quota ? ", quota Gmail atteint" : "", delaiRelanceMs);
                 attendre();
             }
         }
     }
 
-    private String lienOffre(Offre offre) {
-        return urlFrontend + "/offres/" + offre.getId();
+    /**
+     * Vrai si Gmail refuse l'envoi parce que la limite quotidienne est atteinte
+     * (code SMTP 5.4.5 ou message « quota » / « limit exceeded »), en cherchant
+     * dans toute la chaîne des causes.
+     */
+    static boolean estErreurDeQuota(Throwable erreur) {
+        for (Throwable cause = erreur; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null) {
+                String texte = message.toLowerCase(Locale.ROOT);
+                if (texte.contains("5.4.5") || texte.contains("quota") || texte.contains("limit exceeded")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Titre, organisation et lien direct de l'offre, pour les modèles nouvelle-offre et rappel. */
+    private Map<String, Object> variablesOffre(Offre offre) {
+        return Map.of("titreOffre", offre.getTitre(), "organisation", offre.getOrganisation(),
+                "lien", urlFrontend + "/offres/" + offre.getId());
     }
 
     /**

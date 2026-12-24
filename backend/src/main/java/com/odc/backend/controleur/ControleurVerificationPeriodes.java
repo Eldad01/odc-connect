@@ -12,6 +12,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -55,6 +56,7 @@ public class ControleurVerificationPeriodes {
      * Liste paginée (20 par défaut, 100 au maximum) des périodes à vérifier,
      * avec l'historique des périodes déjà validées de chaque parcours.
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public Page<PeriodeVerificationReponse> lister(Principal principal,
             @RequestParam(required = false) StatutVerification verification,
@@ -63,6 +65,7 @@ public class ControleurVerificationPeriodes {
     }
 
     /** Télécharge l'attestation d'une période (propriétaire ou ADMIN, RG 15). */
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/attestation")
     public ResponseEntity<Resource> telecharger(Principal principal, @PathVariable Long id) {
         TelechargementAttestation telechargement = serviceAttestations.telecharger(principal, id);
@@ -81,6 +84,7 @@ public class ControleurVerificationPeriodes {
      * Valide ou refuse une période déclarée. En cas de refus, le motif est
      * obligatoire. Un e-mail est envoyé au participant après la décision.
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping(value = "/{id}/verification", consumes = MediaType.APPLICATION_JSON_VALUE)
     public PeriodeVerificationReponse verifier(Principal principal, @PathVariable Long id,
             @Valid @RequestBody VerificationPeriodeRequete requete) {

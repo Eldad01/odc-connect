@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,22 +36,26 @@ public class ControleurFormation {
     }
 
     /** Liste complète, triée par intitulé (liste courte, sert au filtre). */
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public List<FormationReponse> lister() {
         return serviceFormation.lister();
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<FormationReponse> creer(@Valid @RequestBody FormationRequete requete) {
         FormationReponse creee = serviceFormation.creer(requete);
         return ResponseEntity.created(URI.create("/formations/" + creee.id())).body(creee);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}")
     public FormationReponse modifier(@PathVariable Long id, @Valid @RequestBody FormationRequete requete) {
         return serviceFormation.modifier(id, requete);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> supprimer(@PathVariable Long id) {
         serviceFormation.supprimer(id);

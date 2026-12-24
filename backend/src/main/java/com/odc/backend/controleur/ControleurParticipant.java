@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,6 +55,7 @@ public class ControleurParticipant {
     }
 
     /** Liste paginée (20 par défaut), filtres facultatifs formationId et statut. */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public Page<ParticipantReponse> lister(
             @RequestParam(required = false) Long formationId,
@@ -67,6 +69,7 @@ public class ControleurParticipant {
      * Adresse déjà connue, formation nouvelle : 200 avec un parcours ajouté.
      * Déjà inscrit dans cette formation : 409 (RG 17).
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<ParticipantReponse> inscrire(@Valid @RequestBody ParticipantCreationRequete requete) {
         ResultatInscription resultat = serviceParticipant.inscrire(requete);
@@ -78,12 +81,14 @@ public class ControleurParticipant {
     }
 
     /** Importer un fichier CSV ou XLSX (10 Mo maximum), lots de 200 lignes. */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping(value = "/importation", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResultatImportationParticipants importer(@RequestPart("fichier") MultipartFile fichier) {
         return serviceImportationParticipants.importer(fichier);
     }
 
     /** Passer un participant à ACTIF ou SUSPENDU_INACTIF. */
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{id}/statut")
     public ParticipantReponse changerStatut(@PathVariable Long id,
             @Valid @RequestBody ParticipantStatutRequete requete) {
@@ -91,6 +96,7 @@ public class ControleurParticipant {
     }
 
     /** Envoyer au participant un lien de réinitialisation de son mot de passe. */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/{id}/reinitialisation-mot-de-passe")
     public ResponseEntity<Void> reinitialiserMotDePasse(@PathVariable Long id) {
         serviceComptesParticipants.reinitialiserMotDePasse(id);
@@ -98,6 +104,7 @@ public class ControleurParticipant {
     }
 
     /** Renvoyer l'invitation d'un compte encore en attente d'activation. */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/{id}/invitation")
     public ResponseEntity<Void> renvoyerInvitation(@PathVariable Long id) {
         serviceComptesParticipants.renvoyerInvitation(id);

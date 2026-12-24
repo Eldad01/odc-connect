@@ -183,7 +183,7 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerUneAttestationDeCinqMoExactementEstAccepteeEtStockeeSurDisque() throws Exception {
+    void declarerUneAttestationDeDixMoExactementEstAccepteeEtStockeeSurDisque() throws Exception {
         Utilisateur awa = participant("awa@exemple.com");
         Formation web = formation("Développement web");
         byte[] contenu = new byte[(int) StockageAttestations.TAILLE_MAX];
@@ -277,7 +277,7 @@ class ParcoursEndpointsTest {
                 .with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
 
         mockMvc.perform(multipart(HttpMethod.PUT, "/moi/periodes/" + periode.getId())
                 .file(fichierPdf("faux.pdf", "ceci n'est pas un pdf".getBytes(StandardCharsets.UTF_8)))
@@ -358,10 +358,10 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerAvecUnFichierDePlusDeCinqMoRenvoie400SansRienEnregistrer() throws Exception {
+    void declarerAvecUnFichierDePlusDeDixMoRenvoie400SansRienEnregistrer() throws Exception {
         Utilisateur awa = participant("awa@exemple.com");
         Formation web = formation("Développement web");
-        byte[] tropGros = new byte[5 * 1024 * 1024 + 1];
+        byte[] tropGros = new byte[10 * 1024 * 1024 + 1];
         System.arraycopy(CONTENU_PDF, 0, tropGros, 0, CONTENU_PDF.length);
         long fichiersAvant = fichiersDansDossier();
 
@@ -372,7 +372,7 @@ class ParcoursEndpointsTest {
                 .with(participantConnecte("awa@exemple.com")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
-                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 5 Mo."));
+                .andExpect(jsonPath("$.message").value("Le fichier ne doit pas dépasser 10 Mo."));
 
         assertThat(parcoursDuParticipant(awa)).isEmpty();
         assertThat(attestationDepot.count()).isZero();
@@ -430,15 +430,51 @@ class ParcoursEndpointsTest {
     }
 
     @Test
-    void declarerSansParticipantConnecteRenvoie404() throws Exception {
+    void declarerAvecUnParticipantConnecteInconnuEnBaseRenvoie404() throws Exception {
         Formation web = formation("Développement web");
 
         mockMvc.perform(multipart("/moi/parcours")
                 .file(fichierPdf("attestation.pdf", CONTENU_PDF))
                 .param("formationId", web.getId().toString())
-                .param("statut", "EN_COURS"))
+                .param("statut", "EN_COURS")
+                .with(participantConnecte("inconnu@exemple.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Participant connecté introuvable."));
+    }
+
+    @Test
+    void declarerSansUtilisateurConnecteRenvoie401SansRienEnregistrer() throws Exception {
+        Formation web = formation("Développement web");
+        long fichiersAvant = fichiersDansDossier();
+
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(fichierPdf("attestation.pdf", CONTENU_PDF))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
+    }
+
+    @Test
+    void unAdministrateurNAPasAccesAuxFormationsSuiviesEtRecoit403() throws Exception {
+        utilisateurDepot.saveAndFlush(new Utilisateur("Admin", "Chef", "admin@odc.bf", Role.ADMIN,
+                StatutCompte.ACTIF));
+        Formation web = formation("Développement web");
+        long fichiersAvant = fichiersDansDossier();
+
+        mockMvc.perform(get("/moi/parcours").with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(multipart("/moi/parcours")
+                .file(fichierPdf("attestation.pdf", CONTENU_PDF))
+                .param("formationId", web.getId().toString())
+                .param("statut", "EN_COURS")
+                .with(ConnexionSimulee.admin("admin@odc.bf")))
+                .andExpect(status().isForbidden());
+
+        assertThat(fichiersDansDossier()).isEqualTo(fichiersAvant);
     }
 
     // ---------- Liste ----------
@@ -719,10 +755,7 @@ class ParcoursEndpointsTest {
     }
 
     private static RequestPostProcessor participantConnecte(String email) {
-        return requete -> {
-            requete.setUserPrincipal(() -> email);
-            return requete;
-        };
+        return ConnexionSimulee.participant(email);
     }
 
     private Utilisateur participant(String email) {

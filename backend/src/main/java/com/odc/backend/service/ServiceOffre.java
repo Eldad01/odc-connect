@@ -1,9 +1,9 @@
 package com.odc.backend.service;
 
 import java.net.URI;
+import java.security.Principal;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -12,8 +12,6 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,17 +19,14 @@ import com.odc.backend.configuration.ConfigurationCacheOffres;
 import com.odc.backend.convertisseur.OffreConvertisseur;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.OffreDepot;
-import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.OffreModificationPartielleRequete;
 import com.odc.backend.dto.OffreReponse;
 import com.odc.backend.dto.OffreRequete;
 import com.odc.backend.dto.OffreResumeReponse;
 import com.odc.backend.entite.Formation;
 import com.odc.backend.entite.Offre;
-import com.odc.backend.entite.Role;
 import com.odc.backend.entite.StatutOffre;
 import com.odc.backend.entite.Utilisateur;
-import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
 
@@ -44,38 +39,38 @@ public class ServiceOffre {
 
     private final OffreDepot offreDepot;
     private final FormationDepot formationDepot;
-    private final UtilisateurDepot utilisateurDepot;
+    private final ServiceUtilisateurConnecte utilisateurConnecte;
     private final ApplicationEventPublisher evenementPublisher;
 
     public ServiceOffre(OffreDepot offreDepot, FormationDepot formationDepot,
-            UtilisateurDepot utilisateurDepot, ApplicationEventPublisher evenementPublisher) {
+            ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher) {
         this.offreDepot = offreDepot;
         this.formationDepot = formationDepot;
-        this.utilisateurDepot = utilisateurDepot;
+        this.utilisateurConnecte = utilisateurConnecte;
         this.evenementPublisher = evenementPublisher;
     }
 
-    /** Liste paginée des offres (US 02, US 03, US 06), mise en cache 30 s au plus. */
+    /**
+     * Liste paginée des offres (US 02, US 03, US 06), mise en cache 30 s au plus.
+     * La clé contient l'e-mail de l'utilisateur connecté : « mes formations » ne
+     * mélange jamais les résultats de deux participants.
+     */
     @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
             key = "#formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' "
                     + "+ #pageable.pageNumber + '|' + #pageable.pageSize + '|' + #pageable.sort + '|' "
-                    + "+ T(com.odc.backend.service.ServiceOffre).nomConnecte()")
+                    + "+ (#principal == null ? '' : #principal.name)")
     @Transactional(readOnly = true)
-    public Page<OffreResumeReponse> lister(Long formationId, String motCle, StatutOffre statut,
+    public Page<OffreResumeReponse> lister(Principal principal, Long formationId, String motCle, StatutOffre statut,
             boolean mesFormations, Pageable pageable) {
         if (motCle != null && motCle.trim().length() > LONGUEUR_MAX_MOT_CLE) {
             throw new RequeteInvalideException("Le mot-clé ne doit pas dépasser 100 caractères.");
         }
         Long participantId = null;
         if (statut != null) {
-            exigerAdministrateur();
+            utilisateurConnecte.administrateur(principal);
         }
         if (mesFormations) {
-            Utilisateur utilisateur = utilisateurConnecte();
-            if (utilisateur.getRole() != Role.PARTICIPANT) {
-                throw new AccesRefuseException("Le filtre « mes formations » est réservé aux participants.");
-            }
-            participantId = utilisateur.getId();
+            participantId = utilisateurConnecte.participant(principal).getId();
         }
         return offreDepot.rechercher(formationId, motCle, statut, participantId, pageable)
                 .map(OffreConvertisseur::versResume);
@@ -92,10 +87,10 @@ public class ServiceOffre {
 
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Transactional
-    public OffreReponse creer(OffreRequete requete) {
+    public OffreReponse creer(Principal principal, OffreRequete requete) {
         validerContact(requete.contactCandidature());
         Set<Formation> formations = trouverFormations(requete.formationsIds());
-        Utilisateur auteur = exigerAdministrateur();
+        Utilisateur auteur = utilisateurConnecte.administrateur(principal);
         Offre offre = new Offre(
                 requete.titre().trim(),
                 requete.organisation().trim(),
@@ -113,8 +108,8 @@ public class ServiceOffre {
 
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Transactional
-    public OffreReponse remplacer(Long id, OffreRequete requete) {
-        exigerAdministrateur();
+    public OffreReponse remplacer(Principal principal, Long id, OffreRequete requete) {
+        utilisateurConnecte.administrateur(principal);
         Offre offre = trouverOffre(id);
         validerContact(requete.contactCandidature());
         offre.setTitre(requete.titre().trim());
@@ -130,8 +125,9 @@ public class ServiceOffre {
 
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Transactional
-    public OffreReponse modifierPartiellement(Long id, OffreModificationPartielleRequete requete) {
-        exigerAdministrateur();
+    public OffreReponse modifierPartiellement(Principal principal, Long id,
+            OffreModificationPartielleRequete requete) {
+        utilisateurConnecte.administrateur(principal);
         Offre offre = trouverOffre(id);
         if (requete.titre() != null) {
             offre.setTitre(texteNonVide(requete.titre(), "Le titre ne peut pas être vide."));
@@ -164,8 +160,8 @@ public class ServiceOffre {
 
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Transactional
-    public OffreReponse cloturer(Long id) {
-        exigerAdministrateur();
+    public OffreReponse cloturer(Principal principal, Long id) {
+        utilisateurConnecte.administrateur(principal);
         Offre offre = trouverOffre(id);
         offre.setStatut(StatutOffre.CLOTUREE);
         return OffreConvertisseur.versReponse(offreDepot.save(offre));
@@ -173,8 +169,8 @@ public class ServiceOffre {
 
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Transactional
-    public void supprimer(Long id) {
-        exigerAdministrateur();
+    public void supprimer(Principal principal, Long id) {
+        utilisateurConnecte.administrateur(principal);
         offreDepot.delete(trouverOffre(id));
     }
 
@@ -192,47 +188,6 @@ public class ServiceOffre {
             throw new RequeteInvalideException("Une ou plusieurs formations ciblées sont introuvables.");
         }
         return new LinkedHashSet<>(formations);
-    }
-
-    /**
-     * Source unique d'identité : l'authentification posée par le filtre JWT
-     * d'Isabelle dans SecurityContextHolder (e-mail ou id numérique en subject).
-     * Utilisée à la fois pour la clé de cache et pour la résolution en base.
-     */
-    public static String nomConnecte() {
-        Authentication authentification = SecurityContextHolder.getContext().getAuthentication();
-        return authentification == null || authentification.getName() == null
-                ? ""
-                : authentification.getName();
-    }
-
-    private Utilisateur utilisateurConnecte() {
-        String identifiant = nomConnecte();
-        if (identifiant.isBlank()) {
-            throw new AccesRefuseException("Utilisateur connecté introuvable.");
-        }
-        return chercherUtilisateur(identifiant)
-                .orElseThrow(() -> new AccesRefuseException("Utilisateur connecté introuvable."));
-    }
-
-    /** Accepte l'e-mail (sécurité provisoire) ou l'identifiant numérique (JWT futur). */
-    private Optional<Utilisateur> chercherUtilisateur(String identifiant) {
-        if (identifiant.matches("\\d{1,19}")) {
-            try {
-                return utilisateurDepot.findById(Long.valueOf(identifiant));
-            } catch (NumberFormatException e) {
-                return Optional.empty();
-            }
-        }
-        return utilisateurDepot.findByEmailIgnoreCase(identifiant);
-    }
-
-    private Utilisateur exigerAdministrateur() {
-        Utilisateur utilisateur = utilisateurConnecte();
-        if (utilisateur.getRole() != Role.ADMIN) {
-            throw new AccesRefuseException("Cette action est réservée aux administrateurs.");
-        }
-        return utilisateur;
     }
 
     private void validerContact(String contact) {

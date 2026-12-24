@@ -140,13 +140,39 @@ class LecteurFichierParticipantsTest {
     }
 
     @Test
-    void refuseUnFichierDePlusDeDixMo() {
+    void accepteUnFichierDeCinqMoExactement() {
+        when(formationDepot.findAllByOrderByIntituleAsc()).thenReturn(List.of(new Formation("Data analyst")));
+        long limite = LecteurFichierParticipants.TAILLE_MAX_OCTETS;
+        assertThat(limite).isEqualTo(5L * 1024 * 1024);
+        StringBuilder contenu = new StringBuilder("nom;prenom;email;formation;statut\n");
+        int nombreLignes = 0;
+        while (contenu.length() < limite - 200) {
+            nombreLignes++;
+            contenu.append("Nom").append(nombreLignes).append(";Prenom").append(nombreLignes)
+                    .append(";p").append(nombreLignes).append("@exemple.com;Data analyst;EN_COURS\n");
+        }
+        // dernière ligne complétée pour que le fichier fasse exactement 5 Mo (caractères ASCII)
+        String fin = ";Derniere;derniere@exemple.com;Data analyst;EN_COURS\n";
+        contenu.append("N".repeat((int) (limite - contenu.length() - fin.length()))).append(fin);
+        nombreLignes++;
+        byte[] octets = contenu.toString().getBytes(StandardCharsets.UTF_8);
+        assertThat(octets.length).isEqualTo(limite);
+
+        ResultatLectureParticipants resultat = lecteur.lire(
+                new MockMultipartFile("fichier", "limite.csv", "text/csv", octets));
+
+        assertThat(resultat.lignesValides()).hasSize(nombreLignes);
+        assertThat(resultat.lignesRefusees()).isEmpty();
+    }
+
+    @Test
+    void refuseUnFichierDePlusDeCinqMo() {
         byte[] tropGrand = new byte[(int) LecteurFichierParticipants.TAILLE_MAX_OCTETS + 1];
         MultipartFile fichier = new MockMultipartFile("fichier", "participants.csv", "text/csv", tropGrand);
 
         assertThatThrownBy(() -> lecteur.lire(fichier))
                 .isInstanceOf(RequeteInvalideException.class)
-                .hasMessage("Le fichier ne doit pas dépasser 10 Mo.");
+                .hasMessage("Le fichier ne doit pas dépasser 5 Mo.");
         verifyNoInteractions(formationDepot);
     }
 

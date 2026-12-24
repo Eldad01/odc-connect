@@ -36,14 +36,15 @@ import com.odc.backend.exception.RequeteInvalideException;
 
 /**
  * Lecture et contrôle d'un fichier d'importation de participants (US 01, tâche 2).
- * Accepte un CSV UTF-8 (séparateur ; ou ,) ou un XLSX (10 Mo au maximum), avec une ligne d'en-tête
+ * Accepte un CSV UTF-8 (séparateur ; ou ,) ou un XLSX, de 5 Mo au maximum dans les deux cas
+ * (le XLSX est lu entièrement en mémoire : la limite protège le serveur), avec une ligne d'en-tête
  * nom;prenom;email;formation;statut. Aucune donnée n'est enregistrée en base :
  * la classe renvoie les lignes valides et le rapport des lignes refusées.
  */
 @Component
 public class LecteurFichierParticipants {
 
-    static final long TAILLE_MAX_OCTETS = 10L * 1024 * 1024;
+    static final long TAILLE_MAX_OCTETS = 5L * 1024 * 1024;
     private static final List<String> ENTETES_ATTENDUES =
             List.of("nom", "prenom", "email", "formation", "statut");
     private static final String MESSAGE_ENTETE =
@@ -66,7 +67,7 @@ public class LecteurFichierParticipants {
             throw new RequeteInvalideException("Le fichier est vide.");
         }
         if (fichier.getSize() > TAILLE_MAX_OCTETS) {
-            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 10 Mo.");
+            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 5 Mo.");
         }
 
         String nomFichier = fichier.getOriginalFilename();

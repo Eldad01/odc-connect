@@ -1,5 +1,9 @@
-<!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="fr">
+<!--/*
+  Mise en page commune à tous les e-mails (en-tête orange, bouton, pied de page).
+  Chaque modèle de emails/ l'utilise avec :
+  th:replace="~{emails/mise-en-page :: page(titre, ~{::contenu}, texteBouton, lien)}"
+*/-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr" th:fragment="page(titre, contenu, texteBouton, lien)">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +23,7 @@
                 <tr>
                     <td style="padding:24px; color:#333333; font-size:16px; line-height:1.5;">
                         <h1 style="font-size:20px; margin:0 0 16px;" th:text="${titre}">Titre</h1>
-                        <p style="margin:0 0 24px;" th:text="${message}">Message</p>
+                        <p style="margin:0 0 24px;" th:insert="${contenu}">Message</p>
                         <p style="margin:0 0 24px;">
                             <a th:href="${lien}" th:text="${texteBouton}"
                                style="display:inline-block; background:#ff7900; color:#ffffff; text-decoration:none; padding:12px 20px; border-radius:4px; font-weight:bold;">Ouvrir</a>

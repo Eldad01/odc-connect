@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.security.Principal;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.OffreDepot;
@@ -44,13 +44,13 @@ class CandidaturesEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
 
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/moi/candidatures/" + offre.getId()))
                 .andExpect(jsonPath("$.offreId").value(offre.getId()))
                 .andExpect(jsonPath("$.dateCandidature").exists());
 
-        mockMvc.perform(get("/moi/candidatures").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/candidatures").with(connecte(awa)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].titre").value("Stage Java"));
@@ -60,12 +60,12 @@ class CandidaturesEndpointsTest {
     void afficheLeStatutActuelDeLOffre() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
         offre.setStatut(StatutOffre.CLOTUREE); // l'offre est clôturée après la candidature
         offreDepot.saveAndFlush(offre);
 
-        mockMvc.perform(get("/moi/candidatures").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/candidatures").with(connecte(awa)))
                 .andExpect(jsonPath("$.content[0].statut").value("CLOTUREE"));
     }
 
@@ -73,10 +73,10 @@ class CandidaturesEndpointsTest {
     void uneSeuleCandidatureParOffreAvec409() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isConflict());
     }
 
@@ -84,7 +84,7 @@ class CandidaturesEndpointsTest {
     void offreInconnueRetourne404() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
-        mockMvc.perform(post("/moi/candidatures/999999").principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/999999").with(connecte(awa)))
                 .andExpect(status().isNotFound());
     }
 
@@ -92,13 +92,13 @@ class CandidaturesEndpointsTest {
     void annuleUneCandidatureAvec204() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(delete("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(delete("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/moi/candidatures").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/candidatures").with(connecte(awa)))
                 .andExpect(jsonPath("$.content.length()").value(0));
     }
 
@@ -107,10 +107,10 @@ class CandidaturesEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
         Utilisateur ben = utilisateur("ben", Role.PARTICIPANT);
         Offre offre = offre("Stage Java");
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(awa)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(awa)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/moi/candidatures").principal(connecte(ben)))
+        mockMvc.perform(get("/moi/candidatures").with(connecte(ben)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(0));
     }
@@ -120,12 +120,12 @@ class CandidaturesEndpointsTest {
         Utilisateur chef = utilisateur("chef", Role.ADMIN);
         Offre offre = offre("Stage Java");
 
-        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).principal(connecte(chef)))
+        mockMvc.perform(post("/moi/candidatures/" + offre.getId()).with(connecte(chef)))
                 .andExpect(status().isForbidden());
     }
 
-    private Principal connecte(Utilisateur utilisateur) {
-        return utilisateur::getEmail;
+    private RequestPostProcessor connecte(Utilisateur utilisateur) {
+        return ConnexionSimulee.connecte(utilisateur.getEmail(), utilisateur.getRole());
     }
 
     private Utilisateur utilisateur(String prenom, Role role) {

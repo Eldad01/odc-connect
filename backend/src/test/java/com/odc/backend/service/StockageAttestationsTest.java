@@ -101,19 +101,24 @@ class StockageAttestationsTest {
     }
 
     @Test
-    void refuseUnFichierDePlusDeCinqMo() {
+    void laLimiteDesAttestationsEstDeDixMo() {
+        assertThat(StockageAttestations.TAILLE_MAX).isEqualTo(10L * 1024 * 1024);
+    }
+
+    @Test
+    void refuseUnFichierDePlusDeDixMo() {
         StockageAttestations stockage = new StockageAttestations(dossier.toString());
         byte[] tropGros = avecEntete(ENTETE_PDF, (int) StockageAttestations.TAILLE_MAX + 1);
         MultipartFile fichier = new MockMultipartFile("fichier", "attestation.pdf", "application/pdf", tropGros);
 
         assertThatThrownBy(() -> stockage.stocker(fichier))
                 .isInstanceOf(RequeteInvalideException.class)
-                .hasMessage("Le fichier ne doit pas dépasser 5 Mo.");
+                .hasMessage("Le fichier ne doit pas dépasser 10 Mo.");
         assertThat(dossier).isEmptyDirectory();
     }
 
     @Test
-    void accepteUnFichierDeCinqMoExactement() {
+    void accepteUnFichierDeDixMoExactement() {
         StockageAttestations stockage = new StockageAttestations(dossier.toString());
         byte[] limite = avecEntete(ENTETE_PDF, (int) StockageAttestations.TAILLE_MAX);
         MultipartFile fichier = new MockMultipartFile("fichier", "attestation.pdf", "application/pdf", limite);

@@ -30,7 +30,7 @@ import com.odc.backend.exception.RessourceIntrouvableException;
 public class StockageAttestations {
 
     private static final Logger journal = LoggerFactory.getLogger(StockageAttestations.class);
-    public static final long TAILLE_MAX = 5L * 1024 * 1024;
+    public static final long TAILLE_MAX = 10L * 1024 * 1024; // 10 Mo (contrainte de la migration V4)
 
     private static final byte[] SIGNATURE_PDF = { 0x25, 0x50, 0x44, 0x46, 0x2D };
     private static final byte[] SIGNATURE_PNG = { (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
@@ -56,7 +56,7 @@ public class StockageAttestations {
             throw new RequeteInvalideException("Le fichier est vide.");
         }
         if (fichier.getSize() > TAILLE_MAX) {
-            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 5 Mo.");
+            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 10 Mo.");
         }
         byte[] contenu;
         try {
@@ -65,7 +65,7 @@ public class StockageAttestations {
             throw new RequeteInvalideException("Le fichier de l'attestation est illisible.");
         }
         if (contenu.length > TAILLE_MAX) {
-            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 5 Mo.");
+            throw new RequeteInvalideException("Le fichier ne doit pas dépasser 10 Mo.");
         }
 
         TypeFichier type = detecterType(contenu);

@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Résultat de la vérification d'une formation déclarée (US 10) : validée, ou refusée avec le motif. */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page(${'Bonjour ' + prenom + ','}, ~{::contenu}, 'Voir mon profil', ${lien})}">
+<body>
+<th:block th:fragment="contenu"><th:block th:if="${validee}">L'administrateur de l'ODC a validé votre formation « [[${formation}]] ». Vous recevrez désormais les offres qui concernent cette formation.</th:block><th:block th:unless="${validee}">L'administrateur de l'ODC n'a pas validé votre formation « [[${formation}]] ». Motif : [[${motif}]] Vous pouvez corriger votre déclaration depuis votre profil.</th:block></th:block>
+</body>
+</html>

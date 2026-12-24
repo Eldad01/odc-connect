@@ -40,7 +40,7 @@ public class Attestation {
     @Column(name = "type_fichier", nullable = false, length = 10)
     private TypeFichier typeFichier;
 
-    /** Taille en octets (5 Mo au maximum). */
+    /** Taille en octets (10 Mo au maximum). */
     @Column(name = "taille", nullable = false)
     private long taille;
 

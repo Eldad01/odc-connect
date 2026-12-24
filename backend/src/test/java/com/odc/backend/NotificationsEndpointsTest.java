@@ -5,7 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.security.Principal;
 import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.Test;
@@ -15,6 +14,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.NotificationDepot;
@@ -56,7 +56,7 @@ class NotificationsEndpointsTest {
         notification(awa, recente, LocalDateTime.now().minusHours(1));
         notification(ben, recente, LocalDateTime.now()); // celle de Ben ne doit pas apparaître
 
-        mockMvc.perform(get("/moi/notifications").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/notifications").with(connecte(awa)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2))
                 .andExpect(jsonPath("$.content[0].titreOffre").value("Offre récente"))
@@ -67,7 +67,7 @@ class NotificationsEndpointsTest {
     void lesDeuxReglagesSontActivesParDefaut() throws Exception {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
-        mockMvc.perform(get("/moi/parametres-notification").principal(connecte(awa)))
+        mockMvc.perform(get("/moi/parametres-notification").with(connecte(awa)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.notificationsActives").value(true))
                 .andExpect(jsonPath("$.rappelsActifs").value(true));
@@ -78,7 +78,7 @@ class NotificationsEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
         mockMvc.perform(patch("/moi/parametres-notification")
-                .principal(connecte(awa))
+                .with(connecte(awa))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"rappelsActifs\": false}"))
                 .andExpect(status().isOk())
@@ -91,28 +91,39 @@ class NotificationsEndpointsTest {
         Utilisateur awa = utilisateur("awa", Role.PARTICIPANT);
 
         mockMvc.perform(patch("/moi/parametres-notification")
-                .principal(connecte(awa))
+                .with(connecte(awa))
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void sansParticipantConnecteRetourne404() throws Exception {
-        mockMvc.perform(get("/moi/notifications"))
+        // jeton valide de participant, mais aucun compte avec cette adresse en base
+        mockMvc.perform(get("/moi/notifications").with(ConnexionSimulee.participant("inconnu@exemple.com")))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void sansUtilisateurConnecteRetourne401() throws Exception {
+        mockMvc.perform(get("/moi/notifications"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
     }
 
     @Test
     void unAdministrateurNAPasDEspaceParticipant() throws Exception {
         Utilisateur chef = utilisateur("chef", Role.ADMIN);
 
-        mockMvc.perform(get("/moi/notifications").principal(connecte(chef)))
+        mockMvc.perform(get("/moi/notifications").with(connecte(chef)))
                 .andExpect(status().isForbidden());
     }
 
-    /** Simule la personne connectée : son e-mail est le nom du Principal. */
-    private Principal connecte(Utilisateur utilisateur) {
-        return utilisateur::getEmail;
+    /**
+     * Simule la personne connectée comme le filtre JWT : son e-mail est le nom du
+     * Principal, son rôle devient ROLE_ADMIN ou ROLE_PARTICIPANT.
+     */
+    private RequestPostProcessor connecte(Utilisateur utilisateur) {
+        return ConnexionSimulee.connecte(utilisateur.getEmail(), utilisateur.getRole());
     }
 
     private Utilisateur utilisateur(String prenom, Role role) {

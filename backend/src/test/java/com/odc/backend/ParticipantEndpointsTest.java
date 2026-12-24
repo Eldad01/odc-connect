@@ -29,6 +29,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,8 @@ import com.odc.backend.service.ServiceJeton;
 @AutoConfigureMockMvc(addFilters = false)
 @Import(TestcontainersConfiguration.class)
 @Transactional
+// administrateur connecté pour tous les tests (e-mail comme nom, rôle ADMIN), sauf avis contraire
+@WithMockUser(username = "admin@odc.bf", roles = "ADMIN")
 class ParticipantEndpointsTest {
 
     @Autowired
@@ -73,6 +76,24 @@ class ParticipantEndpointsTest {
     private ServiceEmail serviceEmail;
 
     // ---------- Inscription (étape 0 : adaptation à la migration V2) ----------
+
+    @Test
+    void unParticipantRecoit403SurLaGestionDesParticipantsSansRienModifier() throws Exception {
+        Formation formation = formation("Développement web");
+        long comptesAvant = utilisateurDepot.count();
+
+        mockMvc.perform(post("/participants")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpsInscription("Kaboré", "Awa", "awa@exemple.com", formation.getId(), "TERMINEE"))
+                .with(ConnexionSimulee.participant("awa@exemple.com")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(get("/participants").with(ConnexionSimulee.participant("awa@exemple.com")))
+                .andExpect(status().isForbidden());
+
+        assertThat(utilisateurDepot.count()).isEqualTo(comptesAvant);
+        verifyNoInteractions(serviceJeton, serviceEmail);
+    }
 
     @Test
     void inscriptionCreeUnCompteUnParcoursEtUnePremierePeriodeValidee() throws Exception {

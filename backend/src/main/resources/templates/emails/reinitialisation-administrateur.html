@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<!--/* Réinitialisation du mot de passe lancée par un administrateur. */-->
+<html xmlns:th="http://www.thymeleaf.org" lang="fr"
+      th:replace="~{emails/mise-en-page :: page(${'Bonjour ' + prenom + ','}, ~{::contenu}, 'Choisir un nouveau mot de passe', ${lien})}">
+<body>
+<th:block th:fragment="contenu">Un administrateur de l'ODC a lancé la réinitialisation de votre mot de passe. Cliquez sur le bouton pour en choisir un nouveau. Ce lien est valable une heure.</th:block>
+</body>
+</html>

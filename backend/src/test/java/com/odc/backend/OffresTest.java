@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -18,13 +17,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,6 +47,9 @@ class OffresTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Utilisateur ajouté à chaque requête ; aucun tant que connecter(...) n'est pas appelé. */
+    private RequestPostProcessor utilisateurConnecte = requete -> requete;
     @Autowired
     private FormationDepot formationDepot;
     @Autowired
@@ -69,7 +69,7 @@ class OffresTest {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         Utilisateur administrateur = administrateur("creation");
 
-        mockMvc.perform(requeteCreation(demande(formation.getId()), administrateur))
+        mockMvc.perform(requeteCreation(demande(formation.getId()), administrateur).with(utilisateurConnecte))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.titre").value("Stage Java"))
                 .andExpect(jsonPath("$.typeContrat").value("STAGE"));
@@ -97,7 +97,7 @@ class OffresTest {
                 }
                 """.formatted(formation.getId());
 
-        mockMvc.perform(requeteCreation(contenu, administrateur))
+        mockMvc.perform(requeteCreation(contenu, administrateur).with(utilisateurConnecte))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.champs[0].champ").exists());
     }
@@ -106,7 +106,7 @@ class OffresTest {
     void refuseUneFormationCibleeInexistante() throws Exception {
         Utilisateur administrateur = administrateur("formation-inconnue");
 
-        mockMvc.perform(requeteCreation(demande(999_999L), administrateur))
+        mockMvc.perform(requeteCreation(demande(999_999L), administrateur).with(utilisateurConnecte))
                 .andExpect(status().isBadRequest());
     }
 
@@ -127,7 +127,7 @@ class OffresTest {
                 }
                 """.formatted(LocalDateTime.now().minusDays(1), formation.getId());
 
-        mockMvc.perform(requeteCreation(contenu, administrateur))
+        mockMvc.perform(requeteCreation(contenu, administrateur).with(utilisateurConnecte))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.champs[0].champ").value("dateLimite"));
     }
@@ -154,7 +154,7 @@ class OffresTest {
 
         mockMvc.perform(put("/offres/{id}", offre.getId())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(remplacement))
+                        .content(remplacement).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.titre").value("Emploi Java"))
                 .andExpect(jsonPath("$.typeContrat").value("EMPLOI"));
@@ -174,7 +174,7 @@ class OffresTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"titre":"Stage Kotlin"}
-                                """))
+                                """).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.titre").value("Stage Kotlin"))
                 .andExpect(jsonPath("$.organisation").value("Orange"));
@@ -187,7 +187,7 @@ class OffresTest {
     @Test
     void offreInconnueRetourne404() throws Exception {
         connecterAdministrateur();
-        mockMvc.perform(patch("/offres/{id}/cloture", 999_999L))
+        mockMvc.perform(patch("/offres/{id}/cloture", 999_999L).with(utilisateurConnecte))
                 .andExpect(status().isNotFound());
     }
 
@@ -197,7 +197,7 @@ class OffresTest {
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation));
         connecterAdministrateur();
 
-        mockMvc.perform(patch("/offres/{id}/cloture", offre.getId()))
+        mockMvc.perform(patch("/offres/{id}/cloture", offre.getId()).with(utilisateurConnecte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statut").value("CLOTUREE"));
 
@@ -211,7 +211,7 @@ class OffresTest {
         Offre offre = offreDepot.saveAndFlush(offre("Stage Java", formation));
         connecterAdministrateur();
 
-        mockMvc.perform(delete("/offres/{id}", offre.getId()))
+        mockMvc.perform(delete("/offres/{id}", offre.getId()).with(utilisateurConnecte))
                 .andExpect(status().isNoContent());
 
         assertThat(offreDepot.findById(offre.getId())).isEmpty();
@@ -223,7 +223,7 @@ class OffresTest {
         Utilisateur administrateur = administrateur("champ-long");
         String contenu = demande(formation.getId()).replace("Description", "a".repeat(10_001));
 
-        mockMvc.perform(requeteCreation(contenu, administrateur))
+        mockMvc.perform(requeteCreation(contenu, administrateur).with(utilisateurConnecte))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.champs[0].champ").value("description"));
     }
@@ -233,7 +233,7 @@ class OffresTest {
         Formation formation = formationDepot.save(new Formation("Développement web"));
         connecter("participant@exemple.com", "ROLE_PARTICIPANT");
 
-        mockMvc.perform(requeteCreation(demande(formation.getId()), null))
+        mockMvc.perform(requeteCreation(demande(formation.getId()), null).with(utilisateurConnecte))
                 .andExpect(status().isForbidden());
     }
 
@@ -243,10 +243,12 @@ class OffresTest {
         connecter(administrateur.getEmail(), "ROLE_ADMIN");
     }
 
+    /**
+     * Connecte cet utilisateur pour les requêtes suivantes, comme le filtre JWT :
+     * e-mail comme nom, rôle ROLE_ADMIN ou ROLE_PARTICIPANT.
+     */
     private void connecter(String email, String role) {
-        Authentication authentication = new UsernamePasswordAuthenticationToken(
-                email, null, List.of(new SimpleGrantedAuthority(role)));
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        utilisateurConnecte = ConnexionSimulee.connecte(email, Role.valueOf(role.replace("ROLE_", "")));
     }
 
     private MockHttpServletRequestBuilder requeteCreation(String contenu, Utilisateur administrateur) {
