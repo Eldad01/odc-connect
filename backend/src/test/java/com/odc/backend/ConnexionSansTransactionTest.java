@@ -1,0 +1,187 @@
+package com.odc.backend;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.sql.DataSource;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
+
+import com.odc.backend.depot.UtilisateurDepot;
+import com.odc.backend.entite.Role;
+import com.odc.backend.entite.StatutCompte;
+import com.odc.backend.entite.Utilisateur;
+import com.zaxxer.hikari.HikariDataSource;
+
+/**
+ * La connexion ne tient aucune connexion à la base pendant le calcul BCrypt.
+ * <p>
+ * Un encodeur de test lent relève, pendant chaque calcul, le nombre de connexions
+ * actives du réservoir HikariCP : il doit être de 0. Ce test n'est pas
+ * transactionnel (une transaction de test tiendrait elle-même une connexion) : il
+ * nettoie ses données après chaque test.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import({ TestcontainersConfiguration.class, ConnexionSansTransactionTest.EncodeurEspion.class })
+class ConnexionSansTransactionTest {
+
+    private static final String EMAIL = "lent@exemple.com";
+    private static final String MOT_DE_PASSE = "MotDePasse2026";
+
+    /**
+     * Encodeur BCrypt (coût 12) ralenti de 200 ms, qui note le nombre de connexions
+     * actives du réservoir pendant chaque calcul. Une barrière facultative fait
+     * attendre plusieurs calculs simultanés les uns les autres.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class EncodeurEspion {
+
+        static final List<Integer> CONNEXIONS_ACTIVES = new CopyOnWriteArrayList<>();
+        static final AtomicReference<CyclicBarrier> BARRIERE = new AtomicReference<>();
+
+        @Bean
+        @Primary
+        PasswordEncoder encodeurLent(ObjectProvider<DataSource> sourceDonnees) {
+            BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder(12);
+            return new PasswordEncoder() {
+                @Override
+                public String encode(CharSequence motDePasse) {
+                    return bcrypt.encode(motDePasse);
+                }
+
+                @Override
+                public boolean matches(CharSequence motDePasse, String empreinte) {
+                    CyclicBarrier barriere = BARRIERE.get();
+                    try {
+                        if (barriere != null) {
+                            barriere.await(10, TimeUnit.SECONDS);
+                        }
+                        Thread.sleep(200);
+                        CONNEXIONS_ACTIVES.add(connexionsActives(sourceDonnees.getObject()));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    return bcrypt.matches(motDePasse, empreinte);
+                }
+            };
+        }
+
+        static int connexionsActives(DataSource sourceDonnees) throws Exception {
+            return sourceDonnees.unwrap(HikariDataSource.class).getHikariPoolMXBean().getActiveConnections();
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private UtilisateurDepot utilisateurDepot;
+    @Autowired
+    private PasswordEncoder encodeurMotDePasse;
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private Long idCompte;
+
+    @BeforeEach
+    void preparer() {
+        Utilisateur compte = new Utilisateur("Lent", "Ali", EMAIL, Role.PARTICIPANT, StatutCompte.ACTIF);
+        compte.setMotDePasse(encodeurMotDePasse.encode(MOT_DE_PASSE));
+        idCompte = utilisateurDepot.save(compte).getId();
+        EncodeurEspion.CONNEXIONS_ACTIVES.clear();
+        EncodeurEspion.BARRIERE.set(null);
+    }
+
+    @AfterEach
+    void nettoyer() {
+        EncodeurEspion.BARRIERE.set(null);
+        jdbc.update("delete from jeton where utilisateur_id = ?", idCompte);
+        jdbc.update("delete from utilisateur where id = ?", idCompte);
+    }
+
+    @Test
+    void aucuneConnexionALaBaseNEstTenuePendantBCryptLorsDUneConnexionReussie() throws Exception {
+        mockMvc.perform(connexion(EMAIL, MOT_DE_PASSE)).andExpect(status().isOk());
+
+        assertThat(EncodeurEspion.CONNEXIONS_ACTIVES).containsExactly(0);
+        // Le résultat est bien enregistré dans la seconde transaction (jeton de renouvellement)
+        assertThat(jdbc.queryForObject("select count(*) from jeton where utilisateur_id = ?", Long.class, idCompte))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aucuneConnexionNEstTenuePendantBCryptLorsDUnEchecEtLEchecResteEnregistre() throws Exception {
+        mockMvc.perform(connexion(EMAIL, "Faux12345")).andExpect(status().isUnauthorized());
+
+        assertThat(EncodeurEspion.CONNEXIONS_ACTIVES).containsExactly(0);
+        // L'échec est validé en base malgré la réponse 401
+        assertThat(nombreEchecs()).isEqualTo(1);
+    }
+
+    @Test
+    void aucuneConnexionNEstTenuePendantBCryptPourUneAdresseInconnue() throws Exception {
+        mockMvc.perform(connexion("inconnu@exemple.com", MOT_DE_PASSE)).andExpect(status().isUnauthorized());
+
+        // L'empreinte factice est vérifiée elle aussi (même temps de réponse), sans connexion tenue
+        assertThat(EncodeurEspion.CONNEXIONS_ACTIVES).containsExactly(0);
+    }
+
+    @Test
+    void deuxEchecsSimultanesComptentPourDeux() throws Exception {
+        // Les deux calculs BCrypt s'attendent : les deux requêtes ont lu le compte avant d'écrire
+        EncodeurEspion.BARRIERE.set(new CyclicBarrier(2));
+        ExecutorService executeur = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> premier = executeur.submit(() -> statutConnexion("Faux12345"));
+            Future<Integer> second = executeur.submit(() -> statutConnexion("Faux67890"));
+
+            assertThat(premier.get(30, TimeUnit.SECONDS)).isEqualTo(401);
+            assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo(401);
+        } finally {
+            executeur.shutdownNow();
+        }
+
+        assertThat(nombreEchecs()).isEqualTo(2);
+        // Pendant les deux calculs simultanés, aucune connexion n'était tenue
+        assertThat(EncodeurEspion.CONNEXIONS_ACTIVES).containsExactly(0, 0);
+    }
+
+    private int statutConnexion(String motDePasse) throws Exception {
+        return mockMvc.perform(connexion(EMAIL, motDePasse)).andReturn().getResponse().getStatus();
+    }
+
+    private Integer nombreEchecs() {
+        return jdbc.queryForObject("select nombre_echecs from utilisateur where id = ?", Integer.class, idCompte);
+    }
+
+    private static RequestBuilder connexion(String email, String motDePasse) {
+        return post("/auth/connexion").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"motDePasse\":\"" + motDePasse + "\"}");
+    }
+}

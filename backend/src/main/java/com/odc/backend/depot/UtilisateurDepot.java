@@ -5,8 +5,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -48,6 +51,15 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
      */
     @Query("select u from Utilisateur u where lower(u.email) = lower(:email)")
     Optional<Utilisateur> findByEmailIgnoreCase(@Param("email") String email);
+
+    /**
+     * Relit un compte en le verrouillant (SELECT ... FOR UPDATE) jusqu'à la fin de
+     * la transaction : deux connexions simultanées sur le même compte enregistrent
+     * leur résultat l'une après l'autre, et deux échecs comptent bien pour deux.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from Utilisateur u where u.id = :id")
+    Optional<Utilisateur> trouverPourMiseAJour(@Param("id") Long id);
 
     /** Vrai si un compte a cette adresse, sans tenir compte des majuscules (même index). */
     @Query("select count(u) > 0 from Utilisateur u where lower(u.email) = lower(:email)")
