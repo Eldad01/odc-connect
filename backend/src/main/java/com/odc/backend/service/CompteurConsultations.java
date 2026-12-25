@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,7 +18,7 @@ import jakarta.annotation.PreDestroy;
 /**
  * Compteur de consultations des offres (US 02, US 09). Chaque consultation est
  * comptée en mémoire ; les totaux sont écrits en base par lot toutes les 30
- * secondes, à l'arrêt de l'application, et juste avant le calcul des
+ * secondes (TacheConsultations), à l'arrêt de l'application, et juste avant le calcul des
  * statistiques : plus aucune écriture (ni verrou de ligne) à chaque
  * GET /offres/{id}. Une requête UPDATE par offre consultée.
  */
@@ -54,7 +53,6 @@ public class CompteurConsultations {
      * transaction (ou celle en cours). En cas d'erreur, les nombres sont remis en
      * mémoire pour le lot suivant. Renvoie le nombre d'offres mises à jour.
      */
-    @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
     public int ecrire() {
         if (enAttente.isEmpty()) {
             return 0;
