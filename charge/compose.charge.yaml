@@ -14,6 +14,21 @@ services:
   db:
     image: postgres:18
     container_name: odc-charge-db
+    # PostgreSQL réglé pour un conteneur de 1,2 Go (test de charge, issue #34) :
+    # cache partagé 256 Mo, cache du système estimé à 768 Mo, 4 Mo par tri, 40 connexions
+    # (pool HikariCP de 20 + marge), coût d'accès aléatoire d'un disque SSD (1.1) et
+    # compilation JIT coupée (elle coûtait 225 à 424 ms par requête, mesuré sur odc_charge).
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c effective_cache_size=768MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=40
+      -c random_page_cost=1.1
+      -c jit=off
+    # Mémoire partagée des requêtes parallèles (64 Mo par défaut sous Docker, trop juste).
+    shm_size: 256mb
     env_file: .env.charge
     volumes:
       - odc-charge-db-data:/var/lib/postgresql
