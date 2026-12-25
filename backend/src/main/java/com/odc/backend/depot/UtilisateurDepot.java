@@ -40,9 +40,17 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
             """, nativeQuery = true)
     List<Utilisateur> trouverDestinatairesNouvelleOffre(@Param("offreId") Long offreId);
 
-    Optional<Utilisateur> findByEmailIgnoreCase(String email);
+    /**
+     * Compte de cette adresse, sans tenir compte des majuscules. Écrit avec
+     * lower(...) (et non upper(...) comme le ferait IgnoreCase) pour utiliser
+     * l'index idx_utilisateur_email_minuscules (V6) : appelée à chaque requête.
+     */
+    @Query("select u from Utilisateur u where lower(u.email) = lower(:email)")
+    Optional<Utilisateur> findByEmailIgnoreCase(@Param("email") String email);
 
-    boolean existsByEmailIgnoreCase(String email);
+    /** Vrai si un compte a cette adresse, sans tenir compte des majuscules (même index). */
+    @Query("select count(u) > 0 from Utilisateur u where lower(u.email) = lower(:email)")
+    boolean existsByEmailIgnoreCase(@Param("email") String email);
 
     /** Vrai s'il existe au moins un compte de ce rôle (premier administrateur au démarrage). */
     boolean existsByRole(Role role);
