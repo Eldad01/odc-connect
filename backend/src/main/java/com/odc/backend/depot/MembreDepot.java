@@ -25,8 +25,7 @@ public interface MembreDepot extends Repository<Utilisateur, Long> {
               AND (:role = '' OR u.role = :role)
               AND (lower(u.nom) LIKE :prefixe OR lower(u.prenom) LIKE :prefixe)
               AND (:enLigne = FALSE OR u.derniere_activite > :seuilEnLigne)
-              AND (:formationId = 0 OR EXISTS (SELECT 1 FROM formation fm
-                                               WHERE fm.id = :formationId AND """ + RegleMembres.FORMATION_VALIDEE + "))";
+              AND (:formationId = 0 OR u.id IN""" + RegleMembres.PARTICIPANTS_DE_LA_FORMATION + ")";
 
     /** Annuaire : comptes actifs filtrés, triés par nom puis prénom. */
     @Query(value = "SELECT u.* " + CONDITIONS_ANNUAIRE + " ORDER BY lower(u.nom), lower(u.prenom), u.id",
@@ -36,13 +35,16 @@ public interface MembreDepot extends Repository<Utilisateur, Long> {
             @Param("formationId") long formationId, Pageable pageable);
 
     /** Lignes [utilisateurId, formationId, intitule] des formations validées par ces comptes. */
-    @Query(value = "SELECT u.id, fm.id AS formation_id, fm.intitule FROM utilisateur u JOIN formation fm ON "
-            + RegleMembres.FORMATION_VALIDEE + " WHERE u.id IN (:ids) ORDER BY fm.intitule", nativeQuery = true)
+    @Query(value = "SELECT DISTINCT p.participant_id, fm.id AS formation_id, fm.intitule FROM parcours p"
+            + " JOIN formation fm ON fm.id = p.formation_id"
+            + " WHERE p.participant_id IN (:ids) AND " + RegleMembres.PARCOURS_VALIDE + " ORDER BY fm.intitule",
+            nativeQuery = true)
     List<Object[]> formationsValidees(@Param("ids") Collection<Long> ids);
 
     /** Vrai si ces deux participants ont validé au moins une même formation. */
-    @Query(value = "SELECT EXISTS (SELECT 1 FROM formation fm WHERE (SELECT count(*) FROM utilisateur u"
-            + " WHERE u.id IN (:un, :autre) AND u.role = 'PARTICIPANT' AND " + RegleMembres.FORMATION_VALIDEE
-            + ") = 2)", nativeQuery = true)
+    @Query(value = "SELECT (SELECT count(*) FROM utilisateur u WHERE u.id IN (:un, :autre) AND u.role = 'PARTICIPANT') = 2"
+            + " AND EXISTS (SELECT 1 FROM parcours p WHERE p.participant_id = :un AND " + RegleMembres.PARCOURS_VALIDE
+            + " AND p.formation_id IN (SELECT p.formation_id FROM parcours p WHERE p.participant_id = :autre AND "
+            + RegleMembres.PARCOURS_VALIDE + "))", nativeQuery = true)
     boolean ontUneFormationValideeCommune(@Param("un") Long un, @Param("autre") Long autre);
 }

@@ -18,39 +18,78 @@ import com.odc.backend.entite.Conversation;
 /**
  * Accès à la table conversation (messagerie, V5). Une conversation privée est
  * visible par ses deux personnes ; un groupe par les membres de sa formation
- * (règle commune de {@link RegleMembres}).
+ * (règle commune de {@link RegleMembres}). Les groupes sont créés une seule fois :
+ * au démarrage pour les formations existantes et à la création d'une formation.
  */
 public interface ConversationDepot extends JpaRepository<Conversation, Long> {
 
-    /** Condition SQL : la conversation c est accessible à l'utilisateur :utilisateurId. */
-    String ACCES = "((c.type = 'PRIVEE' AND (c.utilisateur_a_id = :utilisateurId OR c.utilisateur_b_id = :utilisateurId))"
-            + " OR (c.type = 'GROUPE' AND EXISTS (SELECT 1 FROM utilisateur u JOIN formation fm ON fm.id = c.formation_id"
-            + " WHERE u.id = :utilisateurId AND " + RegleMembres.MEMBRE_DU_GROUPE + ")))";
-
-    /** Messages non lus : envoyés par un autre, non supprimés, après la dernière lecture. */
-    String NON_LUS = " FROM message m JOIN conversation c ON c.id = m.conversation_id"
-            + " LEFT JOIN lecture_conversation l ON l.conversation_id = c.id AND l.utilisateur_id = :utilisateurId"
-            + " WHERE m.expediteur_id <> :utilisateurId AND m.supprime_le IS NULL"
-            + " AND m.id > COALESCE(l.dernier_message_lu_id, 0) AND ";
+    /** Plafond du nombre de non lus compté par conversation (l'interface affiche « 99+ »). */
+    int PLAFOND_NON_LUS = 100;
 
     /**
-     * Crée les conversations de groupe qui manquent pour les formations dont
-     * l'utilisateur est membre (un seul groupe par formation).
+     * Condition SQL : la conversation c est accessible à l'utilisateur :utilisateurId
+     * (ses conversations privées, et les groupes de SES formations).
+     */
+    String ACCES = "((c.type = 'PRIVEE' AND (c.utilisateur_a_id = :utilisateurId OR c.utilisateur_b_id = :utilisateurId))"
+            + " OR (c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + "))";
+
+    /**
+     * Conversations accessibles [id, date_creation], en trois parties qui suivent
+     * chacune un index : privées où il est la personne A, privées où il est la
+     * personne B, groupes de ses formations.
+     */
+    String ACCESSIBLES = " (SELECT c.id, c.date_creation FROM conversation c"
+            + " WHERE c.type = 'PRIVEE' AND c.utilisateur_a_id = :utilisateurId"
+            + " UNION ALL SELECT c.id, c.date_creation FROM conversation c"
+            + " WHERE c.type = 'PRIVEE' AND c.utilisateur_b_id = :utilisateurId"
+            + " UNION ALL SELECT c.id, c.date_creation FROM conversation c"
+            + " WHERE c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + ") ";
+
+    /**
+     * Nombre de messages non lus de la conversation a.id, plafonné à
+     * {@link #PLAFOND_NON_LUS} : envoyés par un autre, non supprimés, après la
+     * dernière lecture. La sous-requête limitée suit l'index (conversation_id, id)
+     * et ne lit jamais plus de 100 messages.
+     */
+    String NON_LUS_PLAFONNES = "(SELECT count(*) FROM (SELECT 1 FROM message m WHERE m.conversation_id = a.id"
+            + " AND m.id > COALESCE((SELECT l.dernier_message_lu_id FROM lecture_conversation l"
+            + " WHERE l.conversation_id = a.id AND l.utilisateur_id = :utilisateurId), 0)"
+            + " AND m.expediteur_id <> :utilisateurId AND m.supprime_le IS NULL"
+            + " ORDER BY m.id LIMIT " + PLAFOND_NON_LUS + ") non_lus)";
+
+    /**
+     * Crée, en une seule requête, le groupe de chaque formation qui n'en a pas
+     * encore (au démarrage). Sûre si deux requêtes arrivent en même temps :
+     * l'unicité de formation_id et ON CONFLICT empêchent tout doublon.
      */
     @Modifying
     @Query(value = "INSERT INTO conversation (type, formation_id, date_creation)"
-            + " SELECT 'GROUPE', fm.id, CURRENT_TIMESTAMP FROM formation fm JOIN utilisateur u ON u.id = :utilisateurId"
-            + " WHERE " + RegleMembres.MEMBRE_DU_GROUPE + " ON CONFLICT (formation_id) DO NOTHING", nativeQuery = true)
-    int creerGroupesManquants(@Param("utilisateurId") Long utilisateurId);
+            + " SELECT 'GROUPE', fm.id, CURRENT_TIMESTAMP FROM formation fm"
+            + " WHERE NOT EXISTS (SELECT 1 FROM conversation c WHERE c.formation_id = fm.id)"
+            + " ON CONFLICT (formation_id) DO NOTHING", nativeQuery = true)
+    int creerGroupesManquants();
 
-    /** Identifiants des conversations accessibles, le message le plus récent d'abord. */
-    @Query(value = "SELECT c.id FROM conversation c WHERE " + ACCES
-            + " ORDER BY COALESCE((SELECT max(m.date_envoi) FROM message m WHERE m.conversation_id = c.id),"
-            + " c.date_creation) DESC, c.id DESC",
-            countQuery = "SELECT count(*) FROM conversation c WHERE " + ACCES, nativeQuery = true)
+    /** Crée le groupe de cette formation s'il n'existe pas encore (à la création d'une formation). */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "INSERT INTO conversation (type, formation_id, date_creation)"
+            + " SELECT 'GROUPE', fm.id, CURRENT_TIMESTAMP FROM formation fm"
+            + " WHERE fm.id = :formationId"
+            + " AND NOT EXISTS (SELECT 1 FROM conversation c WHERE c.formation_id = fm.id)"
+            + " ON CONFLICT (formation_id) DO NOTHING", nativeQuery = true)
+    int creerGroupe(@Param("formationId") Long formationId);
+
+    /**
+     * Identifiants des conversations accessibles, le message le plus récent
+     * d'abord. Le dernier message est celui d'identifiant le plus grand (lu par
+     * l'index, une ligne par conversation).
+     */
+    @Query(value = "SELECT a.id FROM" + ACCESSIBLES + "a"
+            + " ORDER BY COALESCE((SELECT m.date_envoi FROM message m WHERE m.conversation_id = a.id"
+            + " ORDER BY m.id DESC LIMIT 1), a.date_creation) DESC, a.id DESC",
+            countQuery = "SELECT count(*) FROM" + ACCESSIBLES + "a", nativeQuery = true)
     Page<Long> idsAccessibles(@Param("utilisateurId") Long utilisateurId, Pageable pageable);
 
-    /** Vrai si la conversation existe et est accessible à cet utilisateur. */
+    /** Vrai si la conversation existe et est accessible à cet utilisateur (lecture ciblée par la clé). */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM conversation c WHERE c.id = :conversationId AND " + ACCES + ")",
             nativeQuery = true)
     boolean estAccessible(@Param("conversationId") Long conversationId, @Param("utilisateurId") Long utilisateurId);
@@ -62,18 +101,16 @@ public interface ConversationDepot extends JpaRepository<Conversation, Long> {
     Optional<Conversation> findByUtilisateurAIdAndUtilisateurBId(Long utilisateurAId, Long utilisateurBId);
 
     /** Lignes [formationId, nombre de membres, nombre de membres en ligne] de ces groupes. */
-    @Query(value = "SELECT fm.id, count(u.id), count(u.id) FILTER (WHERE u.derniere_activite > :seuilEnLigne)"
-            + " FROM formation fm JOIN utilisateur u ON " + RegleMembres.MEMBRE_DU_GROUPE
-            + " WHERE fm.id IN (:formationIds) GROUP BY fm.id", nativeQuery = true)
+    @Query(value = RegleMembres.MEMBRES_DES_FORMATIONS, nativeQuery = true)
     List<Object[]> membresDesGroupes(@Param("formationIds") Collection<Long> formationIds,
             @Param("seuilEnLigne") LocalDateTime seuilEnLigne);
 
-    /** Total des messages non lus de l'utilisateur dans toutes ses conversations. */
-    @Query(value = "SELECT count(*)" + NON_LUS + ACCES, nativeQuery = true)
+    /** Total des messages non lus de l'utilisateur, plafonné à 100 par conversation. */
+    @Query(value = "SELECT COALESCE(sum(" + NON_LUS_PLAFONNES + "), 0) FROM" + ACCESSIBLES + "a", nativeQuery = true)
     long nombreNonLus(@Param("utilisateurId") Long utilisateurId);
 
-    /** Lignes [conversationId, nombre de non lus] pour ces conversations. */
-    @Query(value = "SELECT c.id, count(*)" + NON_LUS + " c.id IN (:conversationIds) GROUP BY c.id",
+    /** Lignes [conversationId, nombre de non lus plafonné à 100] pour ces conversations. */
+    @Query(value = "SELECT a.id, " + NON_LUS_PLAFONNES + " FROM conversation a WHERE a.id IN (:conversationIds)",
             nativeQuery = true)
     List<Object[]> nonLusParConversation(@Param("utilisateurId") Long utilisateurId,
             @Param("conversationIds") Collection<Long> conversationIds);
