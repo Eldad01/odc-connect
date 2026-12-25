@@ -2,7 +2,9 @@ package com.odc.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,5 +43,43 @@ class ServiceActiviteTest {
 
         LocalDateTime maintenant = LocalDateTime.of(2026, 3, 2, 10, 0);
         verify(depot).enregistrerActivite("awa@exemple.com", maintenant, maintenant.minusMinutes(1));
+    }
+
+    @Test
+    void dansLaMinuteQuiSuitAucuneRequeteNEstEnvoyeeALaBase() {
+        service.enregistrer("awa@exemple.com", 7L);
+        horloge.avancer(Duration.ofSeconds(30));
+        service.enregistrer("awa@exemple.com", 7L);
+        horloge.avancer(Duration.ofSeconds(29));
+        service.enregistrer("awa@exemple.com", 7L);
+
+        verify(depot, times(1)).enregistrerActivite(any(), any(), any());
+    }
+
+    @Test
+    void apresUneMinuteLActiviteEstDeNouveauEcrite() {
+        service.enregistrer("awa@exemple.com", 7L);
+        horloge.avancer(Duration.ofSeconds(61));
+        service.enregistrer("awa@exemple.com", 7L);
+
+        LocalDateTime maintenant = LocalDateTime.of(2026, 3, 2, 10, 1, 1);
+        verify(depot, times(2)).enregistrerActivite(any(), any(), any());
+        verify(depot).enregistrerActivite("awa@exemple.com", maintenant, maintenant.minusMinutes(1));
+    }
+
+    @Test
+    void chaqueCompteASaPropreMinute() {
+        service.enregistrer("awa@exemple.com", 7L);
+        service.enregistrer("ben@exemple.com", 8L);
+
+        verify(depot, times(2)).enregistrerActivite(any(), any(), any());
+    }
+
+    @Test
+    void sansIdentifiantDansLeJetonLaBaseDecideSeule() {
+        service.enregistrer("awa@exemple.com");
+        service.enregistrer("awa@exemple.com");
+
+        verify(depot, times(2)).enregistrerActivite(any(), any(), any());
     }
 }

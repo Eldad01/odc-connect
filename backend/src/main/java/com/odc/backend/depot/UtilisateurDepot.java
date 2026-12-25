@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.entite.Role;
 import com.odc.backend.entite.Utilisateur;
@@ -67,6 +68,7 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
      * par minute (rien n'est écrit si la dernière activité est plus récente que
      * le seuil). Renvoie le nombre de lignes modifiées (0 ou 1).
      */
+    @Transactional
     @Modifying(flushAutomatically = true)
     @Query("""
             update Utilisateur u set u.derniereActivite = :maintenant
