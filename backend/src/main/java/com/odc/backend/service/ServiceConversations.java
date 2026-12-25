@@ -7,6 +7,10 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -28,11 +32,14 @@ import com.odc.backend.exception.RessourceIntrouvableException;
 
 /**
  * Conversations de la messagerie : privées (entre deux personnes qui ont le
- * droit de s'écrire) et groupes (un par formation, créé la première fois
- * qu'on en a besoin, membres calculés par la règle commune).
+ * droit de s'écrire) et groupes (un par formation, créé au démarrage pour les
+ * formations existantes et à la création d'une formation ; membres calculés par
+ * la règle commune).
  */
 @Service
 public class ServiceConversations {
+
+    private static final Logger journal = LoggerFactory.getLogger(ServiceConversations.class);
 
     /** Message renvoyé quand deux personnes n'ont pas encore le droit de s'écrire. */
     public static final String DEMANDE_NECESSAIRE = "Envoyez d'abord une demande de contact.";
@@ -86,12 +93,30 @@ public class ServiceConversations {
     }
 
     /**
-     * Conversations privées de l'utilisateur et groupes dont il est membre, le
-     * message le plus récent d'abord. Les groupes qui manquent sont créés.
+     * Au démarrage : crée en une requête le groupe de chaque formation qui n'en a
+     * pas encore (formations créées avant la messagerie, ou importées en base).
      */
+    @EventListener(ApplicationReadyEvent.class)
     @Transactional
+    public void creerGroupesManquants() {
+        int nombre = conversationDepot.creerGroupesManquants();
+        if (nombre > 0) {
+            journal.info("{} groupe(s) de formation créé(s) au démarrage", nombre);
+        }
+    }
+
+    /** Crée le groupe d'une nouvelle formation (appelé par ServiceFormation). */
+    @Transactional
+    public void creerGroupe(Long formationId) {
+        conversationDepot.creerGroupe(formationId);
+    }
+
+    /**
+     * Conversations privées de l'utilisateur et groupes dont il est membre, le
+     * message le plus récent d'abord.
+     */
+    @Transactional(readOnly = true)
     public Page<ConversationReponse> lister(Utilisateur moi, Pageable pageable) {
-        conversationDepot.creerGroupesManquants(moi.getId());
         Page<Long> ids = conversationDepot.idsAccessibles(moi.getId(),
                 PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
         return new PageImpl<>(details(moi, ids.getContent()), ids.getPageable(), ids.getTotalElements());

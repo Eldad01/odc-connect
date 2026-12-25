@@ -1,0 +1,4 @@
+# Fichiers du test de charge à ne jamais mettre dans Git
+.env.charge
+certificats/
+resultats/

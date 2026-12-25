@@ -41,24 +41,30 @@ public class ServiceOffre {
     private final FormationDepot formationDepot;
     private final ServiceUtilisateurConnecte utilisateurConnecte;
     private final ApplicationEventPublisher evenementPublisher;
+    private final CompteurConsultations compteurConsultations;
 
     public ServiceOffre(OffreDepot offreDepot, FormationDepot formationDepot,
-            ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher) {
+            ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher,
+            CompteurConsultations compteurConsultations) {
         this.offreDepot = offreDepot;
         this.formationDepot = formationDepot;
         this.utilisateurConnecte = utilisateurConnecte;
         this.evenementPublisher = evenementPublisher;
+        this.compteurConsultations = compteurConsultations;
     }
 
     /**
      * Liste paginée des offres (US 02, US 03, US 06), mise en cache 30 s au plus.
-     * La clé contient l'e-mail de l'utilisateur connecté : « mes formations » ne
-     * mélange jamais les résultats de deux participants.
+     * Une liste qui est la même pour tous (sans « mes formations » ni filtre de
+     * statut) est partagée par tous les utilisateurs. Avec « mes formations » ou
+     * un statut (réservé à l'ADMIN), la clé contient l'e-mail de l'utilisateur
+     * connecté : les résultats de deux comptes ne sont jamais mélangés, et la
+     * vérification du rôle n'est jamais sautée.
      */
     @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
             key = "#formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' "
                     + "+ #pageable.pageNumber + '|' + #pageable.pageSize + '|' + #pageable.sort + '|' "
-                    + "+ (#principal == null ? '' : #principal.name)")
+                    + "+ ((#mesFormations or #statut != null) ? (#principal == null ? '' : #principal.name) : '*')")
     @Transactional(readOnly = true)
     public Page<OffreResumeReponse> lister(Principal principal, Long formationId, String motCle, StatutOffre statut,
             boolean mesFormations, Pageable pageable) {
@@ -76,12 +82,15 @@ public class ServiceOffre {
                 .map(OffreConvertisseur::versResume);
     }
 
-    /** Détail complet d'une offre et incrément du compteur de consultations (US 02). */
-    @Transactional
+    /**
+     * Détail complet d'une offre et une consultation de plus (US 02). La
+     * consultation est comptée en mémoire et écrite par lot (CompteurConsultations).
+     */
+    @Transactional(readOnly = true)
     public OffreReponse consulter(Long id) {
         Offre offre = offreDepot.trouverAvecFormationsParId(id)
                 .orElseThrow(() -> new RessourceIntrouvableException("Offre introuvable."));
-        offreDepot.incrementerConsultations(id);
+        compteurConsultations.ajouter(id);
         return OffreConvertisseur.versReponse(offre);
     }
 

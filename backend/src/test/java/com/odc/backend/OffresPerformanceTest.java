@@ -42,6 +42,7 @@ import com.odc.backend.entite.Role;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.TypeOffre;
 import com.odc.backend.entite.Utilisateur;
+import com.odc.backend.service.CompteurConsultations;
 
 import jakarta.persistence.EntityManager;
 
@@ -70,6 +71,8 @@ class OffresPerformanceTest {
     @Autowired
     private CacheManager cacheManager;
     @Autowired
+    private CompteurConsultations compteurConsultations;
+    @Autowired
     private EntityManager entityManager;
 
     @BeforeEach
@@ -95,6 +98,8 @@ class OffresPerformanceTest {
         mockMvc.perform(get("/offres/{id}", offre.getId()).with(utilisateurConnecte)).andExpect(status().isOk());
         mockMvc.perform(get("/offres/{id}", offre.getId()).with(utilisateurConnecte)).andExpect(status().isOk());
 
+        // Les consultations sont comptées en mémoire puis écrites par lot (toutes les 30 s).
+        compteurConsultations.ecrire();
         entityManager.clear();
         assertThat(offreDepot.findById(offre.getId()).orElseThrow().getNombreConsultations())
                 .isEqualTo(2);

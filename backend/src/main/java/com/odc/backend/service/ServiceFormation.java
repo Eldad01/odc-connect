@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.convertisseur.FormationConvertisseur;
+import com.odc.backend.depot.ConversationDepot;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.dto.FormationReponse;
 import com.odc.backend.dto.FormationRequete;
@@ -22,9 +23,11 @@ public class ServiceFormation {
     private static final Logger journal = LoggerFactory.getLogger(ServiceFormation.class);
 
     private final FormationDepot formationDepot;
+    private final ConversationDepot conversationDepot;
 
-    public ServiceFormation(FormationDepot formationDepot) {
+    public ServiceFormation(FormationDepot formationDepot, ConversationDepot conversationDepot) {
         this.formationDepot = formationDepot;
+        this.conversationDepot = conversationDepot;
     }
 
     @Transactional(readOnly = true)
@@ -41,6 +44,8 @@ public class ServiceFormation {
             throw new ConflitException("La formation « " + intitule + " » existe déjà.");
         }
         Formation formation = formationDepot.save(new Formation(intitule));
+        // Le groupe de messagerie de la formation est créé une seule fois, ici.
+        conversationDepot.creerGroupe(formation.getId());
         journal.info("Formation créée : {} (id {})", intitule, formation.getId());
         return FormationConvertisseur.versReponse(formation);
     }

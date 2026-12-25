@@ -24,13 +24,21 @@ import com.odc.backend.entite.StatutOffre;
 public class ServiceStatistiques {
 
     private final DepotStatistiques depotStatistiques;
+    private final CompteurConsultations compteurConsultations;
 
-    public ServiceStatistiques(DepotStatistiques depotStatistiques) {
+    public ServiceStatistiques(DepotStatistiques depotStatistiques, CompteurConsultations compteurConsultations) {
         this.depotStatistiques = depotStatistiques;
+        this.compteurConsultations = compteurConsultations;
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Statistiques de la plateforme. Les consultations encore comptées en mémoire
+     * sont d'abord écrites en base, pour que les nombres soient exacts (d'où une
+     * transaction en écriture).
+     */
+    @Transactional
     public StatistiquesReponse calculer() {
+        compteurConsultations.ecrire();
         List<ComptesFormation> parFormation = comptesParFormation();
         return new StatistiquesReponse(
                 Instant.now(),

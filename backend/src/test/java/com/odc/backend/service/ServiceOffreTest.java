@@ -51,6 +51,8 @@ class ServiceOffreTest {
     private UtilisateurDepot utilisateurDepot;
     @Mock
     private ApplicationEventPublisher evenementPublisher;
+    @Mock
+    private CompteurConsultations compteurConsultations;
     private ServiceOffre serviceOffre;
     /** Utilisateur connecté : son e-mail est le nom du Principal, comme avec le JWT. */
     private Principal principal;
@@ -62,7 +64,7 @@ class ServiceOffreTest {
     void preparer() {
         // la vraie règle commune, branchée sur le dépôt simulé
         serviceOffre = new ServiceOffre(offreDepot, formationDepot,
-                new ServiceUtilisateurConnecte(utilisateurDepot), evenementPublisher);
+                new ServiceUtilisateurConnecte(utilisateurDepot), evenementPublisher, compteurConsultations);
         formation = mock(Formation.class);
         administrateur = new Utilisateur("Test", "Admin", "admin@exemple.com", Role.ADMIN, StatutCompte.ACTIF);
         connecter(administrateur.getEmail());
@@ -187,7 +189,7 @@ class ServiceOffreTest {
         var reponse = serviceOffre.consulter(42L);
 
         assertThat(reponse.titre()).isEqualTo("Stage Java");
-        verify(offreDepot).incrementerConsultations(42L);
+        verify(compteurConsultations).ajouter(42L);
     }
 
     @Test

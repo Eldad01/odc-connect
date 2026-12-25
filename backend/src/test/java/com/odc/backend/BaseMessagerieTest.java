@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.odc.backend.depot.ConversationDepot;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.ParcoursDepot;
 import com.odc.backend.depot.UtilisateurDepot;
@@ -44,6 +45,8 @@ abstract class BaseMessagerieTest {
     protected UtilisateurDepot utilisateurDepot;
     @Autowired
     protected FormationDepot formationDepot;
+    @Autowired
+    protected ConversationDepot conversationDepot;
     @Autowired
     protected ParcoursDepot parcoursDepot;
     @Autowired
@@ -77,8 +80,14 @@ abstract class BaseMessagerieTest {
         return utilisateurDepot.save(new Utilisateur(nom, prenom, prenom.toLowerCase() + "@exemple.com", role, statut));
     }
 
+    /**
+     * Crée une formation et son groupe de messagerie, comme le fait l'application
+     * (ServiceFormation à la création, ou au démarrage pour les formations existantes).
+     */
     protected Formation formation(String intitule) {
-        return formationDepot.save(new Formation(intitule));
+        Formation formation = formationDepot.saveAndFlush(new Formation(intitule));
+        conversationDepot.creerGroupe(formation.getId());
+        return formation;
     }
 
     /** Déclare une période dans cette formation, validée par l'administrateur. */

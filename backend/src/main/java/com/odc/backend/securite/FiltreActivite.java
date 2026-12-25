@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.odc.backend.service.ServiceActivite;
@@ -46,12 +47,26 @@ class FiltreActivite extends OncePerRequestFilter {
         if (authentification != null && authentification.isAuthenticated()
                 && !(authentification instanceof AnonymousAuthenticationToken)) {
             try {
-                serviceActivite.enregistrer(authentification.getName());
+                serviceActivite.enregistrer(authentification.getName(), identifiant(authentification));
             } catch (RuntimeException erreur) {
                 // Le statut « en ligne » ne doit jamais empêcher la requête d'aboutir.
                 journal.warn("Activité non enregistrée : {}", erreur.getClass().getSimpleName());
             }
         }
         suite.doFilter(requete, reponse);
+    }
+
+    /** Identifiant du compte lu dans le claim « id » du jeton (null s'il n'y en a pas). */
+    private static Long identifiant(Authentication authentification) {
+        if (authentification instanceof JwtAuthenticationToken jeton) {
+            Object id = jeton.getToken().getClaims().get(ServiceJetonAcces.CLAIM_ID);
+            if (id instanceof Number nombre) {
+                return nombre.longValue();
+            }
+            if (id instanceof String texte && texte.matches("\\d{1,18}")) {
+                return Long.valueOf(texte);
+            }
+        }
+        return null;
     }
 }
