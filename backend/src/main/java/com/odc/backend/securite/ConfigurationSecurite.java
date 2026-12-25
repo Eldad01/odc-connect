@@ -149,10 +149,13 @@ public class ConfigurationSecurite {
         return decodeur;
     }
 
-    /** Hachage des mots de passe : BCrypt, coût 12. */
+    /**
+     * Hachage des mots de passe : BCrypt, coût 12, avec au plus un calcul par
+     * processeur en même temps (503 au-delà de 10 s d'attente).
+     */
     @Bean
     public PasswordEncoder encodeurMotDePasse() {
-        return new BCryptPasswordEncoder(COUT_BCRYPT);
+        return new EncodeurMotDePasseLimite(new BCryptPasswordEncoder(COUT_BCRYPT));
     }
 
     /** Heure courante, remplaçable dans les tests unitaires. */

@@ -5,6 +5,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -37,6 +38,17 @@ public class GestionnaireErreurs {
     @ExceptionHandler(ExceptionMetier.class)
     public ResponseEntity<ReponseErreur> erreurMetier(ExceptionMetier e) {
         return reponse(e.getStatut(), e.getMessage());
+    }
+
+    /**
+     * 503 : trop de calculs de mot de passe en même temps. Même format que les
+     * autres erreurs, avec l'en-tête Retry-After (en secondes).
+     */
+    @ExceptionHandler(ServiceSurchargeException.class)
+    public ResponseEntity<ReponseErreur> surcharge(ServiceSurchargeException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ServiceSurchargeException.REESSAYER_APRES_SECONDES))
+                .body(ReponseErreur.de(HttpStatus.SERVICE_UNAVAILABLE.value(), e.getMessage()));
     }
 
     /** 400 : champs invalides (@Valid sur un DTO). */
