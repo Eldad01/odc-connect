@@ -1,0 +1,124 @@
+// Usage réaliste de toute l'application : offres, messagerie, annuaire, notifications et carte.
+//   - à chaque action (pause de 3 à 8 s) : une action tirée au hasard selon des poids ;
+//   - toutes les 30 s environ : les badges (messages et notifications non lus) ;
+//   - toutes les 60 s environ : la carte des positions.
+//
+//   k6 run -e BASE_URL=https://IP_DU_SERVEUR:8443 mixte.js
+//
+// La fonction visiteMixte est réutilisée par rupture.js.
+import { optionsCommunes, seuilsCommuns, preparer, assurerSession, pause, lire, envoyer, corpsJson,
+    auHasard, listeOffres, filtreFormation, rechercheMotCle, mesFormations, detailOffre } from './commun.js';
+
+const essai = __ENV.ESSAI === '1';
+
+export const options = {
+    ...optionsCommunes,
+    scenarios: {
+        mixte: {
+            executor: 'ramping-vus',
+            startVUs: 0,
+            stages: essai
+                ? [{ duration: '20s', target: 20 }, { duration: '40s', target: 20 }, { duration: '10s', target: 0 }]
+                : [{ duration: '5m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
+            gracefulRampDown: '30s',
+        },
+    },
+    thresholds: seuilsCommuns,
+};
+
+export function setup() {
+    return preparer();
+}
+
+const NOMS = ['Ou', 'Sa', 'Ka', 'Co', 'Tr', 'Zo', 'Il', 'Ba', 'Di', 'Ni', 'Ta', 'Ya', 'So', 'Hi'];
+
+// État de ce VU, gardé entre les itérations.
+const etat = { dernierBadge: 0, derniereCarte: 0, conversation: null, dernierMessage: null };
+
+function actionMessagerie() {
+    const liste = corpsJson(lire('/messagerie/conversations?page=0&size=20', 'conversations'));
+    const conversations = liste && liste.content ? liste.content : [];
+    if (conversations.length === 0) {
+        return;
+    }
+    etat.conversation = auHasard(conversations).id;
+    const messages = corpsJson(lire(`/messagerie/conversations/${etat.conversation}/messages`, 'historique'));
+    if (Array.isArray(messages) && messages.length > 0) {
+        etat.dernierMessage = messages[messages.length - 1].id;
+        envoyer('POST', `/messagerie/conversations/${etat.conversation}/lecture`,
+            { dernierMessageId: etat.dernierMessage }, 'lecture');
+    }
+    if (Math.random() < 0.1) {
+        envoyer('POST', `/messagerie/conversations/${etat.conversation}/messages`,
+            { contenu: 'Message du test de charge' }, 'envoi-message');
+    }
+}
+
+function actionAnnuaire(donnees) {
+    const tirage = Math.random();
+    let reponse;
+    if (tirage < 0.4) {
+        reponse = lire(`/membres?nom=${auHasard(NOMS)}&page=0&size=20`, 'annuaire-nom');
+    } else if (tirage < 0.8) {
+        reponse = lire(`/membres?formation=${auHasard(donnees.formations)}&page=0&size=20`, 'annuaire-formation');
+    } else {
+        reponse = lire('/membres?enLigne=true&page=0&size=20', 'annuaire-en-ligne');
+    }
+    const corps = corpsJson(reponse);
+    const membres = corps && corps.content ? corps.content : [];
+    if (membres.length > 0 && Math.random() < 0.5) {
+        lire(`/membres/${auHasard(membres).id}`, 'profil');
+    }
+}
+
+function actionNotifications() {
+    lire('/notifications?page=0&size=20', 'notifications');
+}
+
+export function visiteMixte(donnees) {
+    if (!assurerSession()) {
+        pause();
+        return;
+    }
+    const maintenant = Date.now();
+    if (maintenant - etat.dernierBadge > 30000) {
+        lire('/messagerie/non-lus', 'badge-messages');
+        lire('/notifications/non-lues', 'badge-notifications');
+        etat.dernierBadge = maintenant;
+    }
+    if (maintenant - etat.derniereCarte > 60000) {
+        lire('/positions?page=0&size=100', 'carte');
+        etat.derniereCarte = maintenant;
+    }
+
+    // Poids : offres 50 %, messagerie 25 %, annuaire 15 %, notifications 10 %.
+    const tirage = Math.random();
+    if (tirage < 0.5) {
+        const sous = Math.random();
+        let reponse;
+        if (sous < 0.3) {
+            reponse = listeOffres();
+        } else if (sous < 0.55) {
+            reponse = rechercheMotCle();
+        } else if (sous < 0.8) {
+            reponse = filtreFormation(donnees);
+        } else {
+            reponse = mesFormations();
+        }
+        if (Math.random() < 0.5) {
+            pause();
+            detailOffre(reponse);
+        }
+    } else if (tirage < 0.75) {
+        actionMessagerie();
+    } else if (tirage < 0.9) {
+        actionAnnuaire(donnees);
+    } else {
+        actionNotifications();
+    }
+    pause();
+}
+
+export default function (donnees) {
+    visiteMixte(donnees);
+}
