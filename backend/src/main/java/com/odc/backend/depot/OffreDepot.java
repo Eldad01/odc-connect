@@ -34,10 +34,12 @@ public interface OffreDepot extends JpaRepository<Offre, Long>, OffreDepotRequet
     Optional<Offre> trouverAvecFormationsParId(@Param("id") Long id);
 
     /**
-     * Incrémente le compteur de consultations en une seule requête UPDATE, sans
-     * relire ni réenregistrer l'offre (section 4.1).
+     * Ajoute ce nombre de consultations au compteur de l'offre en une seule
+     * requête UPDATE, sans relire ni réenregistrer l'offre (section 4.1). Appelée
+     * par lot par CompteurConsultations.
      */
     @Modifying
-    @Query(value = "UPDATE offre SET nombre_consultations = nombre_consultations + 1 WHERE id = :id", nativeQuery = true)
-    int incrementerConsultations(@Param("id") Long id);
+    @Query(value = "UPDATE offre SET nombre_consultations = nombre_consultations + :nombre WHERE id = :id",
+            nativeQuery = true)
+    int ajouterConsultations(@Param("id") Long id, @Param("nombre") Long nombre);
 }

@@ -41,13 +41,16 @@ public class ServiceOffre {
     private final FormationDepot formationDepot;
     private final ServiceUtilisateurConnecte utilisateurConnecte;
     private final ApplicationEventPublisher evenementPublisher;
+    private final CompteurConsultations compteurConsultations;
 
     public ServiceOffre(OffreDepot offreDepot, FormationDepot formationDepot,
-            ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher) {
+            ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher,
+            CompteurConsultations compteurConsultations) {
         this.offreDepot = offreDepot;
         this.formationDepot = formationDepot;
         this.utilisateurConnecte = utilisateurConnecte;
         this.evenementPublisher = evenementPublisher;
+        this.compteurConsultations = compteurConsultations;
     }
 
     /**
@@ -79,12 +82,15 @@ public class ServiceOffre {
                 .map(OffreConvertisseur::versResume);
     }
 
-    /** Détail complet d'une offre et incrément du compteur de consultations (US 02). */
-    @Transactional
+    /**
+     * Détail complet d'une offre et une consultation de plus (US 02). La
+     * consultation est comptée en mémoire et écrite par lot (CompteurConsultations).
+     */
+    @Transactional(readOnly = true)
     public OffreReponse consulter(Long id) {
         Offre offre = offreDepot.trouverAvecFormationsParId(id)
                 .orElseThrow(() -> new RessourceIntrouvableException("Offre introuvable."));
-        offreDepot.incrementerConsultations(id);
+        compteurConsultations.ajouter(id);
         return OffreConvertisseur.versReponse(offre);
     }
 
