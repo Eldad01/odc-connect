@@ -52,13 +52,16 @@ public class ServiceOffre {
 
     /**
      * Liste paginée des offres (US 02, US 03, US 06), mise en cache 30 s au plus.
-     * La clé contient l'e-mail de l'utilisateur connecté : « mes formations » ne
-     * mélange jamais les résultats de deux participants.
+     * Une liste qui est la même pour tous (sans « mes formations » ni filtre de
+     * statut) est partagée par tous les utilisateurs. Avec « mes formations » ou
+     * un statut (réservé à l'ADMIN), la clé contient l'e-mail de l'utilisateur
+     * connecté : les résultats de deux comptes ne sont jamais mélangés, et la
+     * vérification du rôle n'est jamais sautée.
      */
     @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
             key = "#formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' "
                     + "+ #pageable.pageNumber + '|' + #pageable.pageSize + '|' + #pageable.sort + '|' "
-                    + "+ (#principal == null ? '' : #principal.name)")
+                    + "+ ((#mesFormations or #statut != null) ? (#principal == null ? '' : #principal.name) : '*')")
     @Transactional(readOnly = true)
     public Page<OffreResumeReponse> lister(Principal principal, Long formationId, String motCle, StatutOffre statut,
             boolean mesFormations, Pageable pageable) {
