@@ -8,8 +8,8 @@ Ce dossier contient tout ce qu'il faut pour vérifier l'exigence du cahier des c
 Deux ordinateurs sur le même Wi-Fi :
 
 - **le serveur** (PC d'Eldad, Windows + Docker Desktop) fait tourner la pile de production, bridée
-  comme un petit serveur : **2 vCPU et 4 Go au total** (API 1,25 vCPU / 2,5 Go, PostgreSQL 0,6 vCPU /
-  1,2 Go, nginx 0,15 vCPU / 0,3 Go) ;
+  comme un petit serveur : **2 vCPU et 4 Go au total** (API 1,25 vCPU / 2,4 Go, PostgreSQL 0,6 vCPU /
+  1,2 Go, nginx 0,15 vCPU / 0,4 Go) ;
 - **le client** (2e PC) lance k6, qui simule les utilisateurs.
 
 Entre les deux, Toxiproxy offre deux entrées :

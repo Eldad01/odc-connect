@@ -11,7 +11,7 @@
 |---|---|
 | Date | |
 | PC serveur (processeur, mémoire) | |
-| Limites de la pile | API 1,25 vCPU / 2,5 Go · PostgreSQL 0,6 vCPU / 1,2 Go · nginx 0,15 vCPU / 0,3 Go |
+| Limites de la pile | API 1,25 vCPU / 2,4 Go · PostgreSQL 0,6 vCPU / 1,2 Go · nginx 0,15 vCPU / 0,4 Go |
 | Réseau | Wi-Fi (direct) ; « 3G » simulée : 200 ms ± 50 ms par sens, 125 Ko/s par connexion |
 | Données | 50 000 participants, 200 formations, 2 000 offres, 500 000 messages |
 | Version testée (commit) | |
