@@ -275,7 +275,9 @@ Sinon, la réponse est **403** « Envoyez d'abord une demande de contact. ». Ce
 **Groupes.**
 - Chaque formation a un groupe.
 - Ses membres sont les participants actifs qui ont au moins une période VALIDE dans cette formation, plus tous les administrateurs.
-- Le groupe est créé automatiquement lors du premier `GET /messagerie/conversations` d'un de ses membres.
+- Le groupe est créé une seule fois : au démarrage de l'API pour les formations existantes, et à la création d'une formation.
+
+**Rester à jour sans surcharger le serveur.** Le frontend n'interroge pas tout en permanence : il suit les règles de la section « Interrogations du frontend » ci-dessous (`GET /messagerie/etat` toutes les 30 secondes, nouveaux messages toutes les 5 secondes seulement dans la conversation ouverte, rien quand l'onglet est caché).
 
 ### POST /messagerie/conversations/privees
 
@@ -330,6 +332,32 @@ Réponse **200** (page) :
 - `extrait` fait au plus 100 caractères. Il vaut « Ce message a été supprimé » si le dernier message a été supprimé, et `null` s'il n'y a encore aucun message.
 - `nonLus` compte les messages des autres, non supprimés, envoyés après la dernière lecture de l'utilisateur.
 
+### GET /messagerie/etat
+
+L'état de la messagerie de l'utilisateur connecté, pour les badges. **C'est l'endpoint à interroger toutes les 30 secondes**, avec l'en-tête `If-None-Match`.
+
+Réponse **200**, avec l'en-tête `ETag: "lx3k9a2b-4187"` :
+
+```json
+{ "version": "lx3k9a2b-4187", "messagesNonLus": 5, "notificationsNonLues": 2 }
+```
+
+- `version` est la valeur de l'ETag, sans les guillemets.
+- `messagesNonLus` est le même total que `GET /messagerie/non-lus` (plafonné à 100 par conversation : afficher « 99+ » au-delà de 99).
+- `notificationsNonLues` est le même nombre que `GET /notifications/non-lues`.
+
+**Rien de nouveau : 304.** Si le client renvoie la dernière version reçue dans `If-None-Match: "lx3k9a2b-4187"` et que rien n'a changé, la réponse est **304**, sans corps, avec le même `ETag`. Cette réponse est calculée en mémoire, **sans aucune requête à la base**.
+
+La version change dès que quelque chose change pour l'utilisateur :
+- un message arrive, est modifié (épinglé) ou supprimé dans une de ses conversations privées ou un de ses groupes ;
+- une lecture est enregistrée dans une de ses conversations (ses non-lus, ou les confirmations de lecture des autres) ;
+- une notification est créée pour lui, ou lue ;
+- une conversation privée est créée avec lui, ou ses formations validées changent (il entre dans un groupe ou en sort).
+
+Quand la version change, le frontend met à jour les badges avec la réponse 200 et, si la liste des conversations est affichée, la recharge (`GET /messagerie/conversations`).
+
+Erreurs : **401** sans jeton, **403** si le compte n'est pas actif (même avec `If-None-Match`).
+
 ### GET /messagerie/non-lus
 
 Donne le total des messages non lus, toutes conversations confondues, pour le badge.
@@ -347,6 +375,8 @@ Les messages arrivent toujours du **plus ancien au plus récent**, sous forme de
 | `apres={messageId}` | les nouveaux messages après ce message, 100 au plus (à appeler toutes les 5 secondes avec l'identifiant du dernier message affiché) |
 
 `avant` et `apres` ensemble répondent 400. Un tableau vide signifie qu'il n'y a rien de plus.
+
+**Avec `apres` : ETag et 304.** La réponse porte un en-tête `ETag`. Le client le renvoie au prochain appel avec la **même adresse** (même `apres`) dans `If-None-Match`. S'il n'y a ni nouveau message ni changement dans la conversation, la réponse est **304** sans corps, calculée en mémoire **sans requête à la base**. Dès qu'un nouveau message arrive, la réponse redevient 200 avec les messages et un nouvel `ETag` ; le client avance alors `apres` jusqu'au dernier message reçu. Sans `apres` (30 derniers messages, ou `avant`), il n'y a pas d'ETag.
 
 Réponse **200** :
 
@@ -486,6 +516,24 @@ Erreurs :
 | 404 | message inconnu, ou conversation privée dont l'administrateur ne fait pas partie |
 
 ---
+
+## Interrogations du frontend
+
+Pour 1 000 utilisateurs connectés, ce sont les interrogations répétées qui coûtent le plus cher au serveur. Le frontend suit donc ces règles :
+
+| Quoi | Quand | Comment |
+|---|---|---|
+| `GET /messagerie/etat` | toutes les **30 secondes** | avec `If-None-Match` = dernier `ETag` reçu ; 304 = rien à faire |
+| `GET /messagerie/conversations/{id}/messages?apres={dernierId}` | toutes les **5 secondes**, **seulement pour la conversation ouverte à l'écran** | avec `If-None-Match` = dernier `ETag` reçu pour cette adresse ; 304 = rien à faire |
+| `GET /messagerie/conversations` | quand `/messagerie/etat` renvoie une nouvelle version, et à l'ouverture de la page | sans ETag |
+| tout le reste | sur une action de l'utilisateur | |
+
+- **Onglet caché : plus aucune interrogation.** Le frontend surveille `document.visibilityState` (événement `visibilitychange`). Quand il vaut `hidden`, il arrête ses minuteries ; quand l'onglet redevient `visible`, il appelle tout de suite `/messagerie/etat` (et les nouveaux messages de la conversation ouverte), puis reprend le rythme normal.
+- **Le 304 avec Angular.** Le `HttpClient` d'Angular traite une réponse 304 comme une erreur (`HttpErrorResponse` avec `status === 304`) : le frontend doit l'intercepter et la considérer comme « rien de nouveau ». Le navigateur ne le fait pas tout seul : les réponses de l'API portent `Cache-Control: no-store`, c'est donc le frontend qui garde le dernier `ETag` et l'envoie lui-même dans `If-None-Match`.
+- **L'en-tête `ETag` est lisible par le frontend**, y compris en développement depuis `http://localhost:4200` (il est déclaré dans `Access-Control-Expose-Headers`).
+- Le statut « en ligne » des personnes (`enLigne`) ne change pas la version : il est mis à jour quand la liste des conversations ou l'annuaire sont rechargés.
+
+**Limite connue.** Les versions sont gardées **en mémoire, dans une instance de l'API**. Avec une seule instance (le déploiement prévu), tout fonctionne. Avec plusieurs instances derrière un répartiteur de charge, chacune aurait ses propres versions : un client passant d'une instance à l'autre recevrait des réponses 200 inutiles, et une instance ne verrait pas les changements faits par une autre. Il faudrait alors un stockage partagé des versions (par exemple Redis). Après un redémarrage de l'API, les anciennes versions ne sont jamais reconnues : chaque client reçoit une réponse 200 complète à sa première interrogation.
 
 ## 5. Partage de position
 

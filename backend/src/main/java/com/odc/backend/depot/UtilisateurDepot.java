@@ -16,6 +16,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.entite.Role;
+import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.Utilisateur;
 
 /**
@@ -72,6 +73,10 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
      * Comptes existants pour une liste d'adresses (déjà en minuscules), en une
      * seule requête (importation par lots).
      */
+    /** Statut du compte (profil de messagerie), sans charger tout l'utilisateur. */
+    @Query("select u.statut from Utilisateur u where u.id = :id")
+    Optional<StatutCompte> statutDe(@Param("id") Long id);
+
     @Query("select u from Utilisateur u where lower(u.email) in :emails")
     List<Utilisateur> findAllByEmails(@Param("emails") Collection<String> emails);
 

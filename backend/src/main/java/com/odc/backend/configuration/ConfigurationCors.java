@@ -25,6 +25,8 @@ public class ConfigurationCors implements WebMvcConfigurer {
                 .allowedOrigins(originesAutorisees)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
+                // Le frontend lit l'ETag de /messagerie/etat et des nouveaux messages (If-None-Match ensuite).
+                .exposedHeaders("ETag")
                 .allowCredentials(true)
                 .maxAge(3600);
     }

@@ -89,6 +89,10 @@ public interface ConversationDepot extends JpaRepository<Conversation, Long> {
             countQuery = "SELECT count(*) FROM" + ACCESSIBLES + "a", nativeQuery = true)
     Page<Long> idsAccessibles(@Param("utilisateurId") Long utilisateurId, Pageable pageable);
 
+    /** Identifiants de toutes ses conversations accessibles (profil de messagerie, sans tri). */
+    @Query(value = "SELECT a.id FROM" + ACCESSIBLES + "a", nativeQuery = true)
+    List<Long> tousIdsAccessibles(@Param("utilisateurId") Long utilisateurId);
+
     /** Vrai si la conversation existe et est accessible à cet utilisateur (lecture ciblée par la clé). */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM conversation c WHERE c.id = :conversationId AND " + ACCES + ")",
             nativeQuery = true)
