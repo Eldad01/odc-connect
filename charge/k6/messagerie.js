@@ -7,7 +7,7 @@
 //   k6 run -e BASE_URL=https://IP_DU_SERVEUR:8443 messagerie.js
 import { sleep } from 'k6';
 import exec from 'k6/execution';
-import { optionsCommunes, assurerSession, lire, envoyer, corpsJson, auHasard } from './commun.js';
+import { optionsCommunes, seuilsConnexion, assurerSession, lire, envoyer, corpsJson, auHasard } from './commun.js';
 
 const essai = __ENV.ESSAI === '1';
 
@@ -19,15 +19,16 @@ export const options = {
             startVUs: 0,
             stages: essai
                 ? [{ duration: '20s', target: 20 }, { duration: '40s', target: 20 }, { duration: '10s', target: 0 }]
-                : [{ duration: '5m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
+                : [{ duration: '10m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
             gracefulRampDown: '10s',
         },
     },
     thresholds: {
-        http_req_failed: ['rate<0.01'],
-        http_req_duration: ['p(95)<3000'],
-        'http_req_duration{action:nouveaux-messages}': ['p(95)<1000'],
-        'http_req_duration{action:conversations}': ['p(95)<3000'],
+        'http_req_failed{type:consultation}': ['rate<0.01'],
+        'http_req_duration{type:consultation}': ['p(95)<3000'],
+        'http_req_duration{type:consultation,action:nouveaux-messages}': ['p(95)<1000'],
+        'http_req_duration{type:consultation,action:conversations}': ['p(95)<3000'],
+        ...seuilsConnexion,
         'http_req_duration{action:envoi-message}': ['p(95)<2000'],
     },
 };

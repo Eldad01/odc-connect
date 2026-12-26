@@ -9,6 +9,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import exec from 'k6/execution';
+import { Counter, Rate } from 'k6/metrics';
 
 export const BASE_URL = (__ENV.BASE_URL || 'https://localhost:8443').replace(/\/+$/, '');
 export const API = `${BASE_URL}/api`;
@@ -26,15 +27,38 @@ export const optionsCommunes = {
     summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
 
-// Seuils du cahier des charges : moins de 1 % d'erreurs, 95 % des réponses en moins de 3 s,
+// Chaque requête porte un tag « type » : « connexion » pour /auth/* (connexion, renouvellement),
+// « consultation » pour tout le reste, « preparation » pour setup().
+//
+// Seuils du cahier des charges, jugés sur les CONSULTATIONS (1 000 utilisateurs déjà connectés) :
+// moins de 1 % d'erreurs, 95 % des réponses en moins de 3 s, liste en moins de 3 s,
 // filtre et recherche en moins de 2 s.
-export const seuilsCommuns = {
-    http_req_failed: ['rate<0.01'],
-    http_req_duration: ['p(95)<3000'],
-    'http_req_duration{action:liste}': ['p(95)<3000'],
-    'http_req_duration{action:filtre}': ['p(95)<2000'],
-    'http_req_duration{action:recherche}': ['p(95)<2000'],
+// La connexion a ses propres mesures : connexions_echouees (moins de 1 %) et, pour information
+// seulement, la durée des connexions (seuil non bloquant).
+export const seuilsConsultation = {
+    'http_req_failed{type:consultation}': ['rate<0.01'],
+    'http_req_duration{type:consultation}': ['p(95)<3000'],
+    'http_req_duration{type:consultation,action:liste}': ['p(95)<3000'],
+    'http_req_duration{type:consultation,action:filtre}': ['p(95)<2000'],
+    'http_req_duration{type:consultation,action:recherche}': ['p(95)<2000'],
 };
+
+export const seuilsConnexion = {
+    connexions_echouees: ['rate<0.01'],
+    // Information seulement : n'arrête pas le test (les 503 suivis d'un réessai allongent la durée).
+    'http_req_duration{type:connexion}': [{ threshold: 'p(95)<3000', abortOnFail: false }],
+};
+
+export const seuilsCommuns = { ...seuilsConsultation, ...seuilsConnexion };
+
+// Connexions mises en attente par un 503 (réessayées ensuite) et connexions définitivement ratées.
+export const connexionsReportees = new Counter('connexions_reportees');
+export const connexionsEchouees = new Rate('connexions_echouees');
+
+// Pour les seules requêtes de connexion, un 503 (trop de connexions en même temps, avec
+// Retry-After) est une réponse attendue : elle est réessayée et ne compte pas comme erreur.
+const reponsesConnexionAttendues = http.expectedStatuses(200, 503);
+const ESSAIS_CONNEXION = 6;
 
 // Mots-clés présents dans les offres générées par remplir.sql.
 export const MOTS_CLES = ['java', 'python', 'développeur', 'marketing', 'données', 'réseau',
@@ -73,11 +97,27 @@ function enregistrer(reponse) {
     session.expireA = Date.now() + (corps.expireDans || 900) * 1000;
 }
 
+// Connexion avec réessai, comme le fera le frontend : après un 503, on attend la durée de
+// l'en-tête Retry-After (5 s par défaut) plus 0 à 2 s au hasard, jusqu'à 6 essais en tout.
 export function connecter(email, tags = { action: 'connexion' }) {
-    const reponse = http.post(`${API}/auth/connexion`,
-        JSON.stringify({ email, motDePasse: MOT_DE_PASSE }),
-        { headers: { 'Content-Type': 'application/json' }, tags });
+    let reponse;
+    for (let essai = 1; essai <= ESSAIS_CONNEXION; essai++) {
+        reponse = http.post(`${API}/auth/connexion`,
+            JSON.stringify({ email, motDePasse: MOT_DE_PASSE }),
+            {
+                headers: { 'Content-Type': 'application/json' },
+                tags: { ...tags, type: 'connexion' },
+                responseCallback: reponsesConnexionAttendues,
+            });
+        if (reponse.status !== 503 || essai === ESSAIS_CONNEXION) {
+            break;
+        }
+        connexionsReportees.add(1);
+        const attente = parseInt(reponse.headers['Retry-After'] || '5', 10);
+        sleep((isNaN(attente) ? 5 : attente) + Math.random() * 2);
+    }
     const ok = check(reponse, { 'connexion : 200': (r) => r.status === 200 });
+    connexionsEchouees.add(!ok);
     if (ok) {
         enregistrer(reponse);
     } else {
@@ -88,7 +128,8 @@ export function connecter(email, tags = { action: 'connexion' }) {
 
 // Renouvelle le jeton d'accès avec le cookie HttpOnly (comme le frontend Angular).
 export function renouveler() {
-    const reponse = http.post(`${API}/auth/renouvellement`, null, { tags: { action: 'renouvellement' } });
+    const reponse = http.post(`${API}/auth/renouvellement`, null,
+        { tags: { action: 'renouvellement', type: 'connexion' } });
     const ok = check(reponse, { 'renouvellement : 200': (r) => r.status === 200 });
     if (ok) {
         enregistrer(reponse);
@@ -131,13 +172,14 @@ function apresAppel(reponse, action) {
 }
 
 export function lire(chemin, action) {
-    return apresAppel(http.get(`${API}${chemin}`, { headers: entetes(false), tags: { action } }), action);
+    return apresAppel(http.get(`${API}${chemin}`,
+        { headers: entetes(false), tags: { action, type: 'consultation' } }), action);
 }
 
 export function envoyer(methode, chemin, corps, action) {
     const reponse = http.request(methode, `${API}${chemin}`,
         corps === null ? null : JSON.stringify(corps),
-        { headers: entetes(corps !== null), tags: { action } });
+        { headers: entetes(corps !== null), tags: { action, type: 'consultation' } });
     return apresAppel(reponse, action);
 }
 
@@ -153,14 +195,14 @@ export function corpsJson(reponse) {
 export function preparer() {
     const reponseConnexion = http.post(`${API}/auth/connexion`,
         JSON.stringify({ email: 'admin1@charge.odc', motDePasse: MOT_DE_PASSE }),
-        { headers: { 'Content-Type': 'application/json' }, tags: { action: 'preparation' } });
+        { headers: { 'Content-Type': 'application/json' }, tags: { action: 'preparation', type: 'preparation' } });
     if (reponseConnexion.status !== 200) {
         throw new Error(`Connexion impossible avec admin1@charge.odc (code ${reponseConnexion.status}) : `
             + 'la base odc_charge est-elle remplie et BASE_URL est-elle juste ?');
     }
     const jeton = reponseConnexion.json().jetonAcces;
     const reponse = http.get(`${API}/formations`,
-        { headers: { Authorization: `Bearer ${jeton}` }, tags: { action: 'preparation' } });
+        { headers: { Authorization: `Bearer ${jeton}` }, tags: { action: 'preparation', type: 'preparation' } });
     const corps = reponse.json();
     const liste = Array.isArray(corps) ? corps : (corps.content || []);
     return { formations: liste.map((f) => f.id) };

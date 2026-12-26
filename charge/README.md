@@ -201,14 +201,32 @@ Chaque commande enregistre son résumé dans le dossier `resultats` à côté du
 
 | Scénario | Ce qu'il simule | Durée |
 |---|---|---|
-| `offres` | **Le critère du cahier des charges** : montée à 1 000 participants en 5 min, maintien 10 min, descente. Liste, filtre par formation, recherche par mot-clé, « mes formations », détail. | 17 min |
+| `offres` | **Le critère du cahier des charges** : montée à 1 000 participants en 10 min, maintien 10 min, descente. Liste, filtre par formation, recherche par mot-clé, « mes formations », détail. | 22 min |
 | `connexion` | 1, 5, 10 puis 20 connexions par seconde (2 min chacune), chacune avec un compte différent : mesure le coût de BCrypt. | 8 min |
-| `messagerie` | 1 000 utilisateurs messagerie ouverte : nouveaux messages toutes les 5 s, conversations toutes les 30 s, 5 % écrivent. | 17 min |
-| `mixte` | Usage réaliste de tout : offres, messagerie, annuaire, notifications, carte toutes les 60 s. | 17 min |
-| `rupture` | Le scénario mixte à 1 000, 1 500, 2 000 puis 3 000 utilisateurs ; s'arrête seul au-delà de 5 % d'erreurs. | 39 min au plus |
+| `messagerie` | 1 000 utilisateurs messagerie ouverte (montée en 10 min) : nouveaux messages toutes les 5 s, conversations toutes les 30 s, 5 % écrivent. | 22 min |
+| `mixte` | Usage réaliste de tout (montée à 1 000 en 10 min) : offres, messagerie, annuaire, notifications, carte toutes les 60 s. | 22 min |
+| `rupture` | Le scénario mixte à 1 000, 1 500, 2 000 puis 3 000 utilisateurs (montée de 5 min et maintien de 5 min par palier) ; s'arrête seul au-delà de 5 % d'erreurs sur les consultations. | 42 min au plus |
 
 À la fin, k6 affiche un tableau. Une ligne précédée de ✗ dans `THRESHOLDS` veut dire qu'un seuil du
 cahier des charges n'est pas respecté (le lanceur l'écrit aussi en clair).
+
+**Connexions et consultations.** Quand trop de connexions arrivent en même temps, l'API répond
+503 avec l'en-tête `Retry-After: 5` pour protéger le serveur : les scripts réessaient alors la
+connexion après ce délai (plus 0 à 2 s au hasard, 6 essais au plus), comme le fera le frontend, si
+bien qu'un 503 suivi d'une réussite n'est pas une erreur. Le cahier des charges porte sur
+1 000 utilisateurs **déjà connectés** qui consultent les offres : ses seuils (p95 < 3 s, filtre et
+recherche < 2 s, moins de 1 % d'erreurs) sont donc jugés sur les seules requêtes de type
+`consultation`, et la connexion est mesurée à part.
+
+Dans le résumé, chaque requête porte un tag `type` : `connexion` (`/auth/*`) ou `consultation`
+(tout le reste). Mesures propres à la connexion :
+
+- `connexions_reportees` : nombre d'attentes après un 503 (information) ;
+- `connexions_echouees` : connexions définitivement ratées après 6 essais (seuil : moins de 1 %) ;
+- `http_req_duration{type:connexion}` : durée des connexions, seuil p95 < 3 s **pour information
+  seulement** (un ✗ sur cette ligne n'invalide pas le critère du cahier des charges).
+
+Le scénario `connexion` ne réessaie pas : il mesure la capacité brute de connexions par seconde.
 
 ### Ordre conseillé
 

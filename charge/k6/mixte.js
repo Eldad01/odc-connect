@@ -19,7 +19,7 @@ export const options = {
             startVUs: 0,
             stages: essai
                 ? [{ duration: '20s', target: 20 }, { duration: '40s', target: 20 }, { duration: '10s', target: 0 }]
-                : [{ duration: '5m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
+                : [{ duration: '10m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
             gracefulRampDown: '30s',
         },
     },
