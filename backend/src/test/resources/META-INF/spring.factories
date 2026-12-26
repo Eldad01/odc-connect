@@ -1,0 +1,3 @@
+# Tests seulement : le fichier .env du développeur est ignoré (voir FichierEnvIgnoreDansLesTests).
+org.springframework.boot.EnvironmentPostProcessor=\
+com.odc.backend.configuration.FichierEnvIgnoreDansLesTests
