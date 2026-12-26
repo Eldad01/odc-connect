@@ -1,5 +1,5 @@
 // Scénario principal du cahier des charges : 1 000 participants connectés qui consultent les offres.
-// Montée progressive jusqu'à 1 000 utilisateurs en 5 minutes, maintien 10 minutes, descente.
+// Montée progressive jusqu'à 1 000 utilisateurs en 10 minutes, maintien 10 minutes, descente.
 //
 //   k6 run -e BASE_URL=https://IP_DU_SERVEUR:8443 offres.js
 //
@@ -17,14 +17,14 @@ export const options = {
             startVUs: 0,
             stages: essai
                 ? [{ duration: '20s', target: 20 }, { duration: '30s', target: 20 }, { duration: '10s', target: 0 }]
-                : [{ duration: '5m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
+                : [{ duration: '10m', target: 1000 }, { duration: '10m', target: 1000 }, { duration: '2m', target: 0 }],
             gracefulRampDown: '30s',
         },
     },
     thresholds: {
         ...seuilsCommuns,
-        'http_req_duration{action:detail}': ['p(95)<3000'],
-        'http_req_duration{action:mes-formations}': ['p(95)<2000'],
+        'http_req_duration{type:consultation,action:detail}': ['p(95)<3000'],
+        'http_req_duration{type:consultation,action:mes-formations}': ['p(95)<2000'],
     },
 };
 

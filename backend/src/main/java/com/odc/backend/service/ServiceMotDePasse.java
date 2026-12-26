@@ -7,7 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.odc.backend.depot.JetonDepot;
 import com.odc.backend.depot.ParametresNotificationDepot;
@@ -26,6 +28,15 @@ import com.odc.backend.exception.ConflitException;
  * Création du mot de passe : activation du compte (US 01, RG 03) et mot de
  * passe oublié (US 07, RG 10). Le mot de passe est haché avec BCrypt (coût 12)
  * et n'est jamais écrit dans les journaux.
+ * <p>
+ * Le calcul BCrypt (environ 0,3 s de processeur) se fait hors de toute
+ * transaction, pour ne tenir aucune connexion à la base pendant ce temps :
+ * <ol>
+ * <li>transaction courte : le lien est consommé et le compte vérifié (un lien
+ * refusé ne coûte aucun calcul BCrypt) ;</li>
+ * <li>calcul BCrypt, sans transaction ;</li>
+ * <li>transaction courte : le compte, relu et verrouillé, reçoit son mot de passe.</li>
+ * </ol>
  */
 @Service
 public class ServiceMotDePasse {
@@ -48,6 +59,8 @@ public class ServiceMotDePasse {
     private final ServiceEmail serviceEmail;
     private final LiensFrontend liensFrontend;
     private final Clock horloge;
+    /** Transactions courtes avant et après le calcul BCrypt. */
+    private final TransactionTemplate transaction;
 
     public ServiceMotDePasse(ServiceJeton serviceJeton,
             PasswordEncoder encodeurMotDePasse,
@@ -56,7 +69,8 @@ public class ServiceMotDePasse {
             JetonDepot jetonDepot,
             ServiceEmail serviceEmail,
             LiensFrontend liensFrontend,
-            Clock horloge) {
+            Clock horloge,
+            PlatformTransactionManager gestionnaireTransactions) {
         this.serviceJeton = serviceJeton;
         this.encodeurMotDePasse = encodeurMotDePasse;
         this.parametresNotificationDepot = parametresNotificationDepot;
@@ -65,6 +79,7 @@ public class ServiceMotDePasse {
         this.serviceEmail = serviceEmail;
         this.liensFrontend = liensFrontend;
         this.horloge = horloge;
+        this.transaction = new TransactionTemplate(gestionnaireTransactions);
     }
 
     // ---------- Activation (US 01) ----------
@@ -73,23 +88,38 @@ public class ServiceMotDePasse {
      * Active le compte avec le lien reçu par e-mail : le jeton ACTIVATION est
      * valable 72 heures et ne sert qu'une fois (410 au-delà). Le compte passe de
      * INVITATION_ENVOYEE à ACTIF et reçoit ses paramètres de notification par défaut.
+     * Pas de @Transactional : le calcul BCrypt se fait entre deux transactions courtes.
      */
-    @Transactional
     public MessageReponse activer(MotDePasseRequete requete) {
-        Utilisateur utilisateur = serviceJeton.consommerJeton(requete.jeton(), TypeJeton.ACTIVATION);
+        // 1. Lien consommé et compte vérifié
+        Long id = transaction.execute(statut -> {
+            Utilisateur utilisateur = serviceJeton.consommerJeton(requete.jeton(), TypeJeton.ACTIVATION);
+            verifierActivation(utilisateur);
+            return utilisateur.getId();
+        });
 
+        // 2. BCrypt, sans connexion à la base
+        String empreinte = encodeurMotDePasse.encode(requete.motDePasse());
+
+        // 3. Mot de passe enregistré et compte activé
+        transaction.executeWithoutResult(statut -> {
+            Utilisateur utilisateur = compteVerrouille(id);
+            verifierActivation(utilisateur);
+            changerMotDePasse(utilisateur, empreinte);
+            activerCompte(utilisateur);
+            // Les autres liens d'activation encore valables ne servent plus
+            serviceJeton.invaliderJetons(utilisateur, TypeJeton.ACTIVATION);
+        });
+
+        journal.info("Compte activé : utilisateur id {}", id);
+        return new MessageReponse(MESSAGE_ACTIVATION);
+    }
+
+    private static void verifierActivation(Utilisateur utilisateur) {
         refuserSiSuspendu(utilisateur);
         if (utilisateur.getStatut() == StatutCompte.ACTIF) {
             throw new ConflitException("Ce compte est déjà activé : connectez-vous.");
         }
-
-        changerMotDePasse(utilisateur, requete.motDePasse());
-        activerCompte(utilisateur);
-        // Les autres liens d'activation encore valables ne servent plus
-        serviceJeton.invaliderJetons(utilisateur, TypeJeton.ACTIVATION);
-
-        journal.info("Compte activé : utilisateur id {}", utilisateur.getId());
-        return new MessageReponse(MESSAGE_ACTIVATION);
     }
 
     // ---------- Mot de passe oublié (US 07) ----------
@@ -112,22 +142,40 @@ public class ServiceMotDePasse {
      * Enregistre le nouveau mot de passe avec le lien reçu : jeton REINITIALISATION
      * valable 1 heure et à usage unique. Les sessions ouvertes sont fermées
      * (jetons de renouvellement invalidés).
+     * Pas de @Transactional : le calcul BCrypt se fait entre deux transactions courtes.
      */
-    @Transactional
     public MessageReponse reinitialiser(MotDePasseRequete requete) {
-        Utilisateur utilisateur = serviceJeton.consommerJeton(requete.jeton(), TypeJeton.REINITIALISATION);
+        // 1. Lien consommé et compte vérifié
+        Long id = transaction.execute(statut -> {
+            Utilisateur utilisateur = serviceJeton.consommerJeton(requete.jeton(), TypeJeton.REINITIALISATION);
+            refuserSiSuspendu(utilisateur);
+            return utilisateur.getId();
+        });
 
-        refuserSiSuspendu(utilisateur);
-        changerMotDePasse(utilisateur, requete.motDePasse());
-        // Lien envoyé par un administrateur avant l'activation : le compte devient actif
-        if (utilisateur.getStatut() == StatutCompte.INVITATION_ENVOYEE) {
-            activerCompte(utilisateur);
-        }
-        serviceJeton.invaliderJetons(utilisateur, TypeJeton.REINITIALISATION);
-        serviceJeton.invaliderJetons(utilisateur, TypeJeton.RAFRAICHISSEMENT);
+        // 2. BCrypt, sans connexion à la base
+        String empreinte = encodeurMotDePasse.encode(requete.motDePasse());
 
-        journal.info("Mot de passe réinitialisé : utilisateur id {}", utilisateur.getId());
+        // 3. Nouveau mot de passe enregistré, sessions fermées
+        transaction.executeWithoutResult(statut -> {
+            Utilisateur utilisateur = compteVerrouille(id);
+            refuserSiSuspendu(utilisateur);
+            changerMotDePasse(utilisateur, empreinte);
+            // Lien envoyé par un administrateur avant l'activation : le compte devient actif
+            if (utilisateur.getStatut() == StatutCompte.INVITATION_ENVOYEE) {
+                activerCompte(utilisateur);
+            }
+            serviceJeton.invaliderJetons(utilisateur, TypeJeton.REINITIALISATION);
+            serviceJeton.invaliderJetons(utilisateur, TypeJeton.RAFRAICHISSEMENT);
+        });
+
+        journal.info("Mot de passe réinitialisé : utilisateur id {}", id);
         return new MessageReponse(MESSAGE_NOUVEAU);
+    }
+
+    /** Compte relu et verrouillé jusqu'à la fin de la transaction (modification simultanée). */
+    private Utilisateur compteVerrouille(Long id) {
+        return utilisateurDepot.trouverPourMiseAJour(id)
+                .orElseThrow(() -> new AccesRefuseException("Ce compte n'existe plus. Contactez un administrateur."));
     }
 
     private void envoyerLienReinitialisation(Utilisateur utilisateur) {
@@ -150,9 +198,9 @@ public class ServiceMotDePasse {
         }
     }
 
-    /** Hache le mot de passe et remet à zéro les échecs de connexion. */
-    private void changerMotDePasse(Utilisateur utilisateur, String motDePasse) {
-        utilisateur.setMotDePasse(encodeurMotDePasse.encode(motDePasse));
+    /** Enregistre l'empreinte BCrypt (déjà calculée) et remet à zéro les échecs de connexion. */
+    private static void changerMotDePasse(Utilisateur utilisateur, String empreinte) {
+        utilisateur.setMotDePasse(empreinte);
         utilisateur.setNombreEchecs(0);
         utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(null);

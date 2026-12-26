@@ -9,7 +9,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.entite.Role;
@@ -57,8 +56,12 @@ public class CreationPremierAdministrateur implements ApplicationRunner {
         this.motDePasse = motDePasse;
     }
 
+    /**
+     * Pas de @Transactional : chaque lecture et l'enregistrement ont leur propre
+     * transaction courte, et le calcul BCrypt se fait entre les deux, sans tenir
+     * de connexion à la base.
+     */
     @Override
-    @Transactional
     public void run(ApplicationArguments arguments) {
         creerSiAucunAdministrateur();
     }
@@ -88,9 +91,11 @@ public class CreationPremierAdministrateur implements ApplicationRunner {
             return false;
         }
 
+        // BCrypt hors de toute transaction
+        String empreinte = encodeurMotDePasse.encode(motDePasse);
         Utilisateur administrateur = new Utilisateur(nom.trim(), prenom.trim(), adresse, Role.ADMIN,
                 StatutCompte.ACTIF);
-        administrateur.setMotDePasse(encodeurMotDePasse.encode(motDePasse));
+        administrateur.setMotDePasse(empreinte);
         utilisateurDepot.save(administrateur);
         journal.info("Premier administrateur créé : utilisateur id {}", administrateur.getId());
         return true;

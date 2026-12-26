@@ -2,6 +2,7 @@ package com.odc.backend.service;
 
 import java.security.Principal;
 
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
 import com.odc.backend.depot.UtilisateurDepot;
@@ -77,6 +78,23 @@ public class ServiceUtilisateurConnecte {
     /** Exige un participant connecté dont le compte est ACTIF (demandes de contact). */
     public Utilisateur participantActif(Principal principal) {
         return exigerActif(participant(principal));
+    }
+
+    /**
+     * Identifiant du compte lu dans le claim « id » du jeton, sans requête à la
+     * base ; null si le Principal n'est pas un jeton JWT ou n'a pas ce claim.
+     */
+    public static Long identifiantDuJeton(Principal principal) {
+        if (principal instanceof JwtAuthenticationToken jeton) {
+            Object id = jeton.getToken().getClaims().get("id");
+            if (id instanceof Number nombre) {
+                return nombre.longValue();
+            }
+            if (id instanceof String texte && texte.matches("\\d{1,18}")) {
+                return Long.valueOf(texte);
+            }
+        }
+        return null;
     }
 
     private static Utilisateur exigerActif(Utilisateur utilisateur) {

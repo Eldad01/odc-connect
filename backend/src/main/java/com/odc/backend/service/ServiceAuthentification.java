@@ -9,7 +9,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.ConnexionRequete;
@@ -32,6 +34,10 @@ import com.odc.backend.securite.ServiceJetonAcces;
  * <li>Jeton d'accès JWT de 15 minutes, renvoyé dans le corps de la réponse.</li>
  * <li>Jeton de renouvellement de 7 jours (type RAFRAICHISSEMENT), à usage unique :
  * il est remplacé à chaque renouvellement. Le contrôleur le place dans un cookie.</li>
+ * <li>Le calcul BCrypt (environ 0,3 s de processeur) se fait hors de toute
+ * transaction : aucune connexion à la base n'est tenue pendant ce temps, sinon
+ * quelques connexions simultanées videraient le réservoir de connexions et
+ * bloqueraient toute l'application.</li>
  * </ul>
  */
 @Service
@@ -54,12 +60,21 @@ public class ServiceAuthentification {
     public record SessionOuverte(JetonAccesReponse acces, String jetonRenouvellement) {
     }
 
+    /** Résultat d'un échec enregistré : simple échec, ou compte qui vient d'être (ou était déjà) bloqué. */
+    private enum ResultatEchec {
+        ECHEC_COMPTE, COMPTE_BLOQUE
+    }
+
     private final UtilisateurDepot utilisateurDepot;
     private final PasswordEncoder encodeurMotDePasse;
     private final ServiceJeton serviceJeton;
     private final ServiceJetonAcces serviceJetonAcces;
     private final ServiceUtilisateurConnecte serviceUtilisateurConnecte;
     private final Clock horloge;
+    /** Transaction courte en lecture seule : lecture du compte avant le calcul BCrypt. */
+    private final TransactionTemplate transactionLecture;
+    /** Transaction courte d'écriture : résultat de la connexion, après le calcul BCrypt. */
+    private final TransactionTemplate transactionEcriture;
 
     /**
      * Empreinte BCrypt sans compte associé : elle est vérifiée quand l'adresse est
@@ -72,13 +87,17 @@ public class ServiceAuthentification {
             ServiceJeton serviceJeton,
             ServiceJetonAcces serviceJetonAcces,
             ServiceUtilisateurConnecte serviceUtilisateurConnecte,
-            Clock horloge) {
+            Clock horloge,
+            PlatformTransactionManager gestionnaireTransactions) {
         this.utilisateurDepot = utilisateurDepot;
         this.encodeurMotDePasse = encodeurMotDePasse;
         this.serviceJeton = serviceJeton;
         this.serviceJetonAcces = serviceJetonAcces;
         this.serviceUtilisateurConnecte = serviceUtilisateurConnecte;
         this.horloge = horloge;
+        this.transactionLecture = new TransactionTemplate(gestionnaireTransactions);
+        this.transactionLecture.setReadOnly(true);
+        this.transactionEcriture = new TransactionTemplate(gestionnaireTransactions);
         this.empreinteFactice = encodeurMotDePasse.encode("mot-de-passe-factice-odc");
     }
 
@@ -87,32 +106,72 @@ public class ServiceAuthentification {
      * l'adresse est inconnue ou si le mot de passe est faux. Seul un compte ACTIF
      * peut se connecter. Un compte bloqué est refusé avant de regarder le mot de
      * passe : la réponse ne dit pas s'il était juste.
-     * noRollbackFor : l'échec compté doit rester enregistré malgré l'erreur renvoyée.
+     * <p>
+     * Trois étapes, pour ne tenir aucune connexion à la base pendant BCrypt :
+     * <ol>
+     * <li>lecture du compte dans une transaction courte en lecture seule ;</li>
+     * <li>calcul BCrypt hors de toute transaction (même calcul si l'adresse est
+     * inconnue, pour le même temps de réponse) ;</li>
+     * <li>enregistrement du résultat dans une seconde transaction courte, sur le
+     * compte relu et verrouillé : échec compté, ou compteur remis à zéro et jeton de
+     * renouvellement créé. Cette transaction est validée avant de renvoyer l'erreur :
+     * l'échec reste enregistré.</li>
+     * </ol>
+     * Pas de @Transactional ici : la méthode ne doit pas ouvrir de transaction autour de BCrypt.
      */
-    @Transactional(noRollbackFor = { ConnexionRefuseeException.class, CompteBloqueException.class })
     public SessionOuverte connecter(ConnexionRequete requete) {
-        Utilisateur utilisateur = utilisateurDepot.findByEmailIgnoreCase(requete.email().trim()).orElse(null);
-        LocalDateTime maintenant = LocalDateTime.now(horloge);
+        // 1. Lecture courte (le compte lu n'est plus rattaché à la base ensuite)
+        Utilisateur lu = transactionLecture.execute(statut ->
+                utilisateurDepot.findByEmailIgnoreCase(requete.email().trim()).orElse(null));
 
-        if (utilisateur != null && estBloque(utilisateur, maintenant)) {
+        if (lu != null && estBloque(lu, LocalDateTime.now(horloge))) {
             throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
         }
-        if (!motDePasseCorrect(utilisateur, requete.motDePasse())) {
-            if (utilisateur != null) {
-                enregistrerEchec(utilisateur, maintenant);
+
+        // 2. BCrypt, sans transaction ni connexion à la base
+        boolean motDePasseCorrect = motDePasseCorrect(lu, requete.motDePasse());
+
+        if (!motDePasseCorrect) {
+            if (lu != null) {
+                // 3. Échec enregistré et validé, puis erreur renvoyée
+                ResultatEchec resultat = transactionEcriture.execute(statut -> enregistrerEchec(lu.getId()));
+                if (resultat == ResultatEchec.COMPTE_BLOQUE) {
+                    throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
+                }
             }
             throw new ConnexionRefuseeException(MESSAGE_IDENTIFIANTS);
+        }
+        if (lu.getStatut() != StatutCompte.ACTIF) {
+            throw new AccesRefuseException(MESSAGE_COMPTE_INACTIF);
+        }
+
+        // 3. Connexion réussie : compteur remis à zéro et jetons créés
+        return transactionEcriture.execute(statut -> ouvrirSessionApresConnexion(lu.getId()));
+    }
+
+    /**
+     * Seconde transaction d'une connexion réussie. Le compte est relu et verrouillé :
+     * s'il a été bloqué ou désactivé entre-temps (connexion simultanée), il est refusé.
+     */
+    private SessionOuverte ouvrirSessionApresConnexion(Long id) {
+        Utilisateur utilisateur = compteVerrouille(id);
+        if (estBloque(utilisateur, LocalDateTime.now(horloge))) {
+            throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
         }
         if (utilisateur.getStatut() != StatutCompte.ACTIF) {
             throw new AccesRefuseException(MESSAGE_COMPTE_INACTIF);
         }
-
-        // Connexion réussie : le compteur et la date du premier échec repartent de zéro
+        // Le compteur et la date du premier échec repartent de zéro
         utilisateur.setNombreEchecs(0);
         utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(null);
         journal.info("Connexion réussie : utilisateur id {}", utilisateur.getId());
         return ouvrirSession(utilisateur);
+    }
+
+    private Utilisateur compteVerrouille(Long id) {
+        return utilisateurDepot.trouverPourMiseAJour(id)
+                .orElseThrow(() -> new ConnexionRefuseeException(MESSAGE_IDENTIFIANTS));
     }
 
     /**
@@ -156,28 +215,38 @@ public class ServiceAuthentification {
      * <li>5e échec dans les 15 minutes : le compte est bloqué 15 minutes, et le
      * compteur et la date repartent de zéro pour la fin du blocage.</li>
      * </ul>
+     * Appelée dans la transaction d'écriture ; elle ne lève pas d'exception, pour
+     * que l'échec soit validé avant que l'erreur ne soit renvoyée.
      */
-    private void enregistrerEchec(Utilisateur utilisateur, LocalDateTime maintenant) {
+    private ResultatEchec enregistrerEchec(Long id) {
+        // Compte verrouillé : les échecs simultanés sont comptés l'un après l'autre
+        Utilisateur utilisateur = compteVerrouille(id);
+        LocalDateTime maintenant = LocalDateTime.now(horloge);
+        if (estBloque(utilisateur, maintenant)) {
+            // Bloqué par un échec simultané : même réponse que pour un compte déjà bloqué
+            return ResultatEchec.COMPTE_BLOQUE;
+        }
+
         LocalDateTime premierEchec = utilisateur.getDatePremierEchec();
         boolean nouvelleSerie = premierEchec == null || utilisateur.getNombreEchecs() == 0
                 || maintenant.isAfter(premierEchec.plus(FENETRE_ECHECS));
         if (nouvelleSerie) {
             utilisateur.setNombreEchecs(1);
             utilisateur.setDatePremierEchec(maintenant);
-            return;
+            return ResultatEchec.ECHEC_COMPTE;
         }
 
         int echecs = utilisateur.getNombreEchecs() + 1;
         if (echecs < ECHECS_AVANT_BLOCAGE) {
             utilisateur.setNombreEchecs(echecs);
-            return;
+            return ResultatEchec.ECHEC_COMPTE;
         }
         utilisateur.setNombreEchecs(0);
         utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(maintenant.plus(DUREE_BLOCAGE));
         journal.warn("Compte bloqué {} minutes après {} échecs de connexion : utilisateur id {}",
                 DUREE_BLOCAGE.toMinutes(), ECHECS_AVANT_BLOCAGE, utilisateur.getId());
-        throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
+        return ResultatEchec.COMPTE_BLOQUE;
     }
 
     private boolean motDePasseCorrect(Utilisateur utilisateur, String motDePasse) {

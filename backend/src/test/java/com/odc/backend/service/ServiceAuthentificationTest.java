@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.ConnexionRequete;
@@ -56,6 +57,9 @@ class ServiceAuthentificationTest {
     private ServiceJetonAcces serviceJetonAcces;
     @Mock
     private ServiceUtilisateurConnecte serviceUtilisateurConnecte;
+    /** Les transactions courtes de la connexion n'ont pas de base ici : gestionnaire simulé. */
+    @Mock
+    private PlatformTransactionManager gestionnaireTransactions;
 
     private ServiceAuthentification service;
 
@@ -66,7 +70,7 @@ class ServiceAuthentificationTest {
         when(serviceJetonAcces.creer(any())).thenReturn("jeton-acces");
         when(serviceJeton.creerJeton(any(), any())).thenReturn("jeton-renouvellement");
         service = new ServiceAuthentification(utilisateurDepot, encodeur, serviceJeton, serviceJetonAcces,
-                serviceUtilisateurConnecte, horloge);
+                serviceUtilisateurConnecte, horloge, gestionnaireTransactions);
     }
 
     // ---------- Connexion ----------
@@ -284,6 +288,8 @@ class ServiceAuthentificationTest {
         awa.setMotDePasse(empreinte);
         when(utilisateurDepot.findByEmailIgnoreCase("awa@exemple.com")).thenReturn(Optional.of(awa));
         when(utilisateurDepot.findByEmailIgnoreCase("AWA@exemple.com")).thenReturn(Optional.of(awa));
+        // Relecture verrouillée de la seconde transaction (connexion réussie ou échec compté)
+        when(utilisateurDepot.trouverPourMiseAJour(any())).thenReturn(Optional.of(awa));
         return awa;
     }
 }

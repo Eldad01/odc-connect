@@ -3,6 +3,7 @@ package com.odc.backend.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.odc.backend.depot.JetonDepot;
 import com.odc.backend.depot.ParametresNotificationDepot;
@@ -55,13 +57,21 @@ class ServiceMotDePasseTest {
     private JetonDepot jetonDepot;
     @Mock
     private ServiceEmail serviceEmail;
+    /** Les transactions courtes autour du calcul BCrypt n'ont pas de base ici : gestionnaire simulé. */
+    @Mock
+    private PlatformTransactionManager gestionnaireTransactions;
 
     private ServiceMotDePasse service;
+    /** Compte renvoyé par la relecture verrouillée, après le calcul BCrypt. */
+    private Utilisateur dernierParticipant;
 
     @BeforeEach
     void preparer() {
         service = new ServiceMotDePasse(serviceJeton, encodeur, parametresNotificationDepot, utilisateurDepot,
-                jetonDepot, serviceEmail, new LiensFrontend("http://localhost:4200"), HORLOGE);
+                jetonDepot, serviceEmail, new LiensFrontend("http://localhost:4200"), HORLOGE,
+                gestionnaireTransactions);
+        lenient().when(utilisateurDepot.trouverPourMiseAJour(10L))
+                .thenAnswer(appel -> Optional.ofNullable(dernierParticipant));
     }
 
     @Test
@@ -209,9 +219,10 @@ class ServiceMotDePasseTest {
         verify(encodeur, never()).encode(any());
     }
 
-    private static Utilisateur participant(StatutCompte statut) {
+    private Utilisateur participant(StatutCompte statut) {
         Utilisateur awa = new Utilisateur("Kaboré", "Awa", "awa@exemple.com", Role.PARTICIPANT, statut);
         ReflectionTestUtils.setField(awa, "id", 10L);
+        dernierParticipant = awa;
         return awa;
     }
 }

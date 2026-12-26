@@ -21,9 +21,11 @@ import com.odc.backend.exception.RessourceIntrouvableException;
 public class ServiceCentreNotifications {
 
     private final NotificationDepot notificationDepot;
+    private final VersionsMessagerie versions;
 
-    public ServiceCentreNotifications(NotificationDepot notificationDepot) {
+    public ServiceCentreNotifications(NotificationDepot notificationDepot, VersionsMessagerie versions) {
         this.notificationDepot = notificationDepot;
+        this.versions = versions;
     }
 
     /** Ses notifications, la plus récente d'abord ; seulement les non lues si demandé. */
@@ -55,6 +57,9 @@ public class ServiceCentreNotifications {
     /** Marque lues toutes ses notifications ; renvoie le nombre de notifications modifiées. */
     @Transactional
     public int toutMarquerLu(Utilisateur utilisateur) {
-        return notificationDepot.marquerToutesLues(utilisateur.getId());
+        int nombre = notificationDepot.marquerToutesLues(utilisateur.getId());
+        // Mise à jour groupée : la version de son état change après la validation.
+        versions.utilisateurModifie(utilisateur.getId());
+        return nombre;
     }
 }

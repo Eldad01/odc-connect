@@ -6,7 +6,9 @@
 #   docker compose -f charge/compose.charge.yaml up -d --build
 #
 # Limites (hypothèse de serveur : 2 vCPU et 4 Go pour tout) :
-#   API 1,25 vCPU / 2,5 Go + PostgreSQL 0,6 vCPU / 1,2 Go + nginx 0,15 vCPU / 0,3 Go = 2 vCPU / 4 Go
+#   API 1,25 vCPU / 2,4 Go + PostgreSQL 0,6 vCPU / 1,2 Go + nginx 0,15 vCPU / 0,4 Go = 2 vCPU / 4 Go
+#   (nginx est passé de 300 à 400 Mo : 233 Mo utilisés à 3 000 utilisateurs, la mémoire de nginx
+#   grandit avec le nombre de connexions ouvertes ; l'API n'a jamais dépassé 1,1 Go sur 2,5 Go)
 # Toxiproxy (simulation du réseau) n'est pas compté : il remplace « Internet », pas le serveur.
 name: odc-connect-charge
 
@@ -67,7 +69,7 @@ services:
       resources:
         limits:
           cpus: "1.25"
-          memory: 2560M
+          memory: 2460M
     restart: unless-stopped
 
   nginx:
@@ -75,6 +77,7 @@ services:
     image: nginx:stable-alpine
     container_name: odc-charge-nginx
     volumes:
+      - ../deploiement/nginx-principal.conf:/etc/nginx/nginx.conf:ro
       - ../deploiement/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certificats:/etc/nginx/certificats:ro
       - ../deploiement/site:/usr/share/nginx/html:ro
@@ -84,7 +87,7 @@ services:
       resources:
         limits:
           cpus: "0.15"
-          memory: 300M
+          memory: 400M
     restart: unless-stopped
 
   toxiproxy:

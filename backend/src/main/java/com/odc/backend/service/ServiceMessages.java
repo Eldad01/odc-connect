@@ -48,17 +48,19 @@ public class ServiceMessages {
     private final LectureConversationDepot lectureDepot;
     private final NotificationDepot notificationDepot;
     private final UtilisateurDepot utilisateurDepot;
+    private final VersionsMessagerie versions;
     private final Clock horloge;
 
     public ServiceMessages(ServiceConversations serviceConversations, ServiceRelationsMembres serviceRelations,
             MessageDepot messageDepot, LectureConversationDepot lectureDepot, NotificationDepot notificationDepot,
-            UtilisateurDepot utilisateurDepot, Clock horloge) {
+            UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge) {
         this.serviceConversations = serviceConversations;
         this.serviceRelations = serviceRelations;
         this.messageDepot = messageDepot;
         this.lectureDepot = lectureDepot;
         this.notificationDepot = notificationDepot;
         this.utilisateurDepot = utilisateurDepot;
+        this.versions = versions;
         this.horloge = horloge;
     }
 
@@ -132,6 +134,8 @@ public class ServiceMessages {
                 .orElseThrow(() -> new RessourceIntrouvableException("Message introuvable dans cette conversation."));
         lectureDepot.lireJusqua(conversationId, moi.getId(), message.getId(), LocalDateTime.now(horloge));
         notificationDepot.marquerConversationLue(moi.getId(), conversationId);
+        // Ses non-lus et les confirmations de lecture des autres changent (requêtes groupées : à signaler).
+        versions.conversationsModifiees(List.of(conversationId));
         return new LectureReponse(conversationId, lectureDepot.dernierLu(conversationId, moi.getId()));
     }
 
@@ -177,6 +181,8 @@ public class ServiceMessages {
         Utilisateur utilisateur = utilisateurDepot.findById(moi.getId())
                 .orElseThrow(() -> new RessourceIntrouvableException("Utilisateur connecté introuvable."));
         utilisateur.setConfirmationLecture(confirmationLecture);
+        // Les confirmations de lecture affichées changent dans toutes ses conversations.
+        versions.conversationsModifiees(versions.profil(moi.getId()).conversations());
         return new ParametresMessagerieReponse(confirmationLecture);
     }
 
