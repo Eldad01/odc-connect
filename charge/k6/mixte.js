@@ -1,13 +1,18 @@
-// Usage réaliste de toute l'application : offres, messagerie, annuaire, notifications et carte.
-//   - à chaque action (pause de 3 à 8 s) : une action tirée au hasard selon des poids ;
-//   - toutes les 30 s environ : les badges (messages et notifications non lus) ;
-//   - toutes les 60 s environ : la carte des positions.
+// Usage réaliste de toute l'application : offres, messagerie, annuaire, notifications et carte,
+// avec le comportement réel du frontend pour la messagerie (frontend.js) :
+//   - environ 30 % des utilisateurs ont l'onglet caché : aucune requête ;
+//   - environ 30 % ont une conversation ouverte : nouveaux messages toutes les 5 s avec If-None-Match ;
+//   - les autres naviguent : une action tirée au hasard selon des poids, pause de 3 à 8 s entre deux ;
+//   - toutes les 30 s environ (onglet visible) : GET /messagerie/etat avec If-None-Match (badges) ;
+//   - toutes les 60 s environ (en navigation) : la carte des positions.
 //
 //   k6 run -e BASE_URL=https://IP_DU_SERVEUR:8443 mixte.js
 //
 // La fonction visiteMixte est réutilisée par rupture.js.
+import { sleep } from 'k6';
 import { optionsCommunes, seuilsCommuns, preparer, assurerSession, pause, lire, envoyer, corpsJson,
     auHasard, listeOffres, filtreFormation, rechercheMotCle, mesFormations, detailOffre } from './commun.js';
+import { mode, etatSiBesoin, ticConversation } from './frontend.js';
 
 const essai = __ENV.ESSAI === '1';
 
@@ -33,7 +38,7 @@ export function setup() {
 const NOMS = ['Ou', 'Sa', 'Ka', 'Co', 'Tr', 'Zo', 'Il', 'Ba', 'Di', 'Ni', 'Ta', 'Ya', 'So', 'Hi'];
 
 // État de ce VU, gardé entre les itérations.
-const etat = { dernierBadge: 0, derniereCarte: 0, conversation: null, dernierMessage: null };
+const etat = { derniereCarte: 0, conversation: null, dernierMessage: null };
 
 function actionMessagerie() {
     const liste = corpsJson(lire('/messagerie/conversations?page=0&size=20', 'conversations'));
@@ -76,16 +81,26 @@ function actionNotifications() {
 }
 
 export function visiteMixte(donnees) {
+    const debut = Date.now();
+    if (mode() === 'cache') {
+        sleep(5); // onglet caché : aucune requête
+        return;
+    }
     if (!assurerSession()) {
         pause();
         return;
     }
-    const maintenant = Date.now();
-    if (maintenant - etat.dernierBadge > 30000) {
-        lire('/messagerie/non-lus', 'badge-messages');
-        lire('/notifications/non-lues', 'badge-notifications');
-        etat.dernierBadge = maintenant;
+    etatSiBesoin(false); // badges, toutes les 30 s
+    if (mode() === 'conversation') {
+        ticConversation(); // un « tic » de 5 s dans la conversation ouverte
+        const reste = 5 - (Date.now() - debut) / 1000;
+        if (reste > 0) {
+            sleep(reste);
+        }
+        return;
     }
+
+    const maintenant = Date.now();
     if (maintenant - etat.derniereCarte > 60000) {
         lire('/positions?page=0&size=100', 'carte');
         etat.derniereCarte = maintenant;

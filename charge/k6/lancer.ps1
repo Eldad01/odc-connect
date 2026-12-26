@@ -4,9 +4,10 @@
 #   .\lancer.ps1 -Scenario offres -Serveur 192.168.1.20 -Reseau direct
 #   .\lancer.ps1 -Scenario offres -Serveur 192.168.1.20 -Reseau 3g
 #   .\lancer.ps1 -Scenario offres -Serveur 192.168.1.20 -Essai     (20 utilisateurs, 1 minute)
+#   .\lancer.ps1 -Scenario messagerie-pire-cas -Serveur 192.168.1.20   (ancien comportement, pour comparer)
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('offres', 'connexion', 'messagerie', 'mixte', 'rupture')]
+    [ValidateSet('offres', 'connexion', 'messagerie', 'messagerie-pire-cas', 'mixte', 'rupture')]
     [string] $Scenario,
 
     [Parameter(Mandatory = $true)]

@@ -25,6 +25,11 @@ export const optionsCommunes = {
     noCookiesReset: true,
     discardResponseBodies: false,
     summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
+    // Étiquettes système par défaut, SANS « url » : chaque adresse contient un identifiant ou une
+    // valeur différente, ce qui créait plus de 100 000 séries de mesures. Les requêtes sont
+    // regroupées par l'étiquette « name » (par exemple /offres/{id}), voir nomGroupe().
+    systemTags: ['proto', 'subproto', 'status', 'method', 'name', 'group', 'check', 'error', 'error_code',
+        'tls_version', 'scenario', 'service', 'expected_response'],
 };
 
 // Chaque requête porte un tag « type » : « connexion » pour /auth/* (connexion, renouvellement),
@@ -50,6 +55,9 @@ export const seuilsConnexion = {
 };
 
 export const seuilsCommuns = { ...seuilsConsultation, ...seuilsConnexion };
+
+// Réponses 304 « rien de nouveau » (interrogations avec If-None-Match) : ce sont des réussites.
+export const reponses304 = new Counter('reponses_304');
 
 // Connexions mises en attente par un 503 (réessayées ensuite) et connexions définitivement ratées.
 export const connexionsReportees = new Counter('connexions_reportees');
@@ -162,6 +170,23 @@ function entetes(json) {
     return h;
 }
 
+// Nom regroupé d'une adresse, pour l'étiquette « name » : identifiants remplacés par {id},
+// valeurs des paramètres retirées. /offres/123 -> /offres/{id} ;
+// /messagerie/conversations/12/messages?apres=345 -> /messagerie/conversations/{id}/messages?apres
+export function nomGroupe(chemin) {
+    const [adresse, requete] = chemin.split('?');
+    const nom = adresse.replace(/\/\d+(?=\/|$)/g, '/{id}');
+    if (!requete) {
+        return nom;
+    }
+    const cles = requete.split('&').map((paire) => paire.split('=')[0]).sort();
+    return `${nom}?${cles.join('&')}`;
+}
+
+function etiquettes(chemin, action) {
+    return { action, type: 'consultation', name: nomGroupe(chemin) };
+}
+
 function apresAppel(reponse, action) {
     if (reponse.status === 401) {
         // Jeton refusé : on repartira d'une nouvelle connexion à la prochaine action.
@@ -173,13 +198,42 @@ function apresAppel(reponse, action) {
 
 export function lire(chemin, action) {
     return apresAppel(http.get(`${API}${chemin}`,
-        { headers: entetes(false), tags: { action, type: 'consultation' } }), action);
+        { headers: entetes(false), tags: etiquettes(chemin, action) }), action);
+}
+
+// Lecture avec If-None-Match (comme le frontend) : 304 = rien de nouveau, compté comme une réussite.
+export function lireSiModifie(chemin, action, etag) {
+    const headers = entetes(false);
+    if (etag) {
+        headers['If-None-Match'] = etag;
+    }
+    const reponse = http.get(`${API}${chemin}`, { headers, tags: etiquettes(chemin, action) });
+    if (reponse.status === 401) {
+        session.jeton = null;
+    }
+    if (reponse.status === 304) {
+        reponses304.add(1, { action });
+    }
+    check(reponse, {
+        [`${action} : réponse 2xx ou 304`]: (r) => (r.status >= 200 && r.status < 300) || r.status === 304,
+    });
+    return reponse;
+}
+
+// Valeur de l'en-tête ETag d'une réponse (null s'il n'y en a pas).
+export function etagDe(reponse) {
+    for (const nom of Object.keys(reponse.headers || {})) {
+        if (nom.toLowerCase() === 'etag') {
+            return reponse.headers[nom];
+        }
+    }
+    return null;
 }
 
 export function envoyer(methode, chemin, corps, action) {
     const reponse = http.request(methode, `${API}${chemin}`,
         corps === null ? null : JSON.stringify(corps),
-        { headers: entetes(corps !== null), tags: { action, type: 'consultation' } });
+        { headers: entetes(corps !== null), tags: etiquettes(chemin, action) });
     return apresAppel(reponse, action);
 }
 

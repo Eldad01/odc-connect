@@ -36,7 +36,8 @@
 | 5 | messagerie | 1 000 | direct | | — | — | — | | | | | | |
 | 6 | mixte | 1 000 | direct | | | | | | | | | | |
 | 7 | mixte | 1 000 | 3g | | | | | | | | | | |
-| 8 | rupture | jusqu'à 3 000 | direct | | | | | | | | | | |
+| 8 | messagerie-pire-cas | 1 000 | direct | | — | — | — | | | | | | |
+| 9 | rupture | jusqu'à 3 000 | direct | | | | | | | | | | |
 
 Verdict : **Conforme** (tous les seuils respectés), **Non conforme** (préciser le seuil dépassé) ou **Non applicable**.
 

@@ -33,7 +33,7 @@ production ne sont jamais touchées.
 | `configurer-toxiproxy.ps1` | Crée les entrées « direct » et « 3g » de Toxiproxy. |
 | `donnees/remplir.sql` | Remplit `odc_charge` : 50 000 participants, 2 000 offres, 500 000 messages… |
 | `surveillance.ps1` | Relève le CPU et la mémoire des conteneurs toutes les 5 s dans un fichier CSV. |
-| `k6/` | Les scénarios k6 et le lanceur `lancer.ps1`. |
+| `k6/` | Les scénarios k6, le lanceur `lancer.ps1`, les fonctions communes (`commun.js`) et le comportement du frontend pour la messagerie (`frontend.js`). |
 | `resultats/` | Les résumés k6 et les relevés de surveillance (ignoré par Git). |
 | `RESULTATS.md` | Le tableau à remplir avec les résultats. |
 
@@ -203,8 +203,9 @@ Chaque commande enregistre son résumé dans le dossier `resultats` à côté du
 |---|---|---|
 | `offres` | **Le critère du cahier des charges** : montée à 1 000 participants en 10 min, maintien 10 min, descente. Liste, filtre par formation, recherche par mot-clé, « mes formations », détail. | 22 min |
 | `connexion` | 1, 5, 10 puis 20 connexions par seconde (2 min chacune), chacune avec un compte différent : mesure le coût de BCrypt. | 8 min |
-| `messagerie` | 1 000 utilisateurs messagerie ouverte (montée en 10 min) : nouveaux messages toutes les 5 s, conversations toutes les 30 s, 5 % écrivent. | 22 min |
-| `mixte` | Usage réaliste de tout (montée à 1 000 en 10 min) : offres, messagerie, annuaire, notifications, carte toutes les 60 s. | 22 min |
+| `messagerie` | 1 000 utilisateurs sur la messagerie (montée en 10 min), **comme le vrai frontend** : `/messagerie/etat` toutes les 30 s avec `If-None-Match`, environ 30 % avec une conversation ouverte (nouveaux messages toutes les 5 s avec `If-None-Match`), environ 30 % avec l'onglet caché (aucune requête), 5 % écrivent. | 22 min |
+| `messagerie-pire-cas` | L'ancien scénario `messagerie` : les 1 000 utilisateurs ont **tous** une conversation ouverte et l'onglet visible, nouveaux messages toutes les 5 s et liste des conversations toutes les 30 s, sans `If-None-Match`. Sert de comparaison. | 22 min |
+| `mixte` | Usage réaliste de tout (montée à 1 000 en 10 min) : offres, messagerie (même comportement du frontend que `messagerie`), annuaire, notifications, carte toutes les 60 s. | 22 min |
 | `rupture` | Le scénario mixte à 1 000, 1 500, 2 000 puis 3 000 utilisateurs (montée de 5 min et maintien de 5 min par palier) ; s'arrête seul au-delà de 5 % d'erreurs sur les consultations. | 42 min au plus |
 
 À la fin, k6 affiche un tableau. Une ligne précédée de ✗ dans `THRESHOLDS` veut dire qu'un seuil du
@@ -228,6 +229,19 @@ Dans le résumé, chaque requête porte un tag `type` : `connexion` (`/auth/*`) 
 
 Le scénario `connexion` ne réessaie pas : il mesure la capacité brute de connexions par seconde.
 
+**Messagerie : interroger moins, et sans la base.** Le frontend interroge `/messagerie/etat`
+toutes les 30 s et les nouveaux messages toutes les 5 s **seulement dans la conversation
+ouverte**, en renvoyant le dernier `ETag` reçu dans `If-None-Match` ; il n'interroge plus rien
+quand l'onglet est caché (voir `docs/api-messagerie.md`). Quand rien n'a changé, l'API répond
+**304** sans aucune requête à la base : un 304 est une réussite. La mesure `reponses_304` compte
+ces réponses (par action : `etat`, `nouveaux-messages`). Les scénarios `messagerie` et `mixte`
+suivent ce comportement ; `messagerie-pire-cas` garde l'ancien, pour comparer.
+
+Les adresses qui contiennent un identifiant sont regroupées sous un même nom dans le résumé (par
+exemple `/offres/{id}` ou `/messagerie/conversations/{id}/messages?apres`), et l'étiquette `url`
+n'est plus enregistrée : k6 n'affiche plus l'avertissement sur le trop grand nombre de séries
+(« unique time series »).
+
 ### Ordre conseillé
 
 Laisser **2 minutes de calme** entre deux scénarios (le CPU du serveur doit redescendre), et
@@ -240,7 +254,8 @@ relancer la surveillance (Partie 1, étape 9) avant chacun.
 5. `messagerie` en direct.
 6. `mixte` en direct.
 7. `mixte` en 3g.
-8. `rupture` en direct, en dernier (il pousse le serveur jusqu'à la panne).
+8. `messagerie-pire-cas` en direct (comparaison avec l'ancien comportement, facultatif).
+9. `rupture` en direct, en dernier (il pousse le serveur jusqu'à la panne).
 
 Si un scénario échoue très tôt (beaucoup d'erreurs), inutile d'attendre la fin : `Ctrl+C`, puis
 noter ce qui s'est passé.
