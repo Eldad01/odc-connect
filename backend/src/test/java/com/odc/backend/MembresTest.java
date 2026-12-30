@@ -101,7 +101,35 @@ class MembresTest extends BaseMessagerieTest {
                 .andExpect(jsonPath("$.content[0].id").value(adminEnLigne.getId()));
         mockMvc.perform(get("/membres").param("nom", "qwanza").with(connecte(awa)))
                 .andExpect(jsonPath("$.content[0].enLigne").value(false))
-                .andExpect(jsonPath("$.content[0].derniereActivite").exists());
+                .andExpect(jsonPath("$.content[0].inactifDepuis.valeur").value(5))
+                .andExpect(jsonPath("$.content[0].inactifDepuis.unite").value("MINUTES"))
+                .andExpect(jsonPath("$.content[0].derniereActivite").doesNotExist());
+    }
+
+    @Test
+    void lAnnuaireDonneUneDureeDInactiviteJamaisLaDateExacte() throws Exception {
+        Utilisateur awa = participant("Awa");
+        Utilisateur absent = utilisateur("Kadi", "Qwabsent", Role.PARTICIPANT, StatutCompte.ACTIF);
+        Utilisateur jamais = utilisateur("Jean", "Qwjamais", Role.PARTICIPANT, StatutCompte.ACTIF);
+        Utilisateur enLigne = utilisateur("Rose", "Qwenligne", Role.PARTICIPANT, StatutCompte.ACTIF);
+        activite(absent, LocalDateTime.now().minusHours(3).minusMinutes(10));
+        activite(enLigne, LocalDateTime.now().minusSeconds(20));
+
+        String liste = mockMvc.perform(get("/membres").param("nom", "qw").with(connecte(awa)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.nom == 'Qwabsent')].inactifDepuis.valeur").value(3))
+                .andExpect(jsonPath("$.content[?(@.nom == 'Qwabsent')].inactifDepuis.unite").value("HEURES"))
+                .andExpect(jsonPath("$.content[?(@.nom == 'Qwjamais')].inactifDepuis").value((Object) null))
+                .andExpect(jsonPath("$.content[?(@.nom == 'Qwenligne')].inactifDepuis").value((Object) null))
+                .andExpect(jsonPath("$.content[?(@.nom == 'Qwenligne')].enLigne").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String profil = mockMvc.perform(get("/membres/{id}", absent.getId()).with(connecte(awa)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inactifDepuis.valeur").value(3))
+                .andExpect(jsonPath("$.inactifDepuis.unite").value("HEURES"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(liste).doesNotContain("derniereActivite");
+        assertThat(profil).doesNotContain("derniereActivite");
     }
 
     @Test

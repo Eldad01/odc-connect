@@ -11,6 +11,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.odc.backend.depot.UtilisateurDepot;
+import com.odc.backend.dto.DureeInactivite;
+import com.odc.backend.dto.UniteInactivite;
 
 /**
  * Statut « en ligne » de la messagerie. Après chaque requête authentifiée, la
@@ -106,5 +108,24 @@ public class ServiceActivite {
     /** Vrai si la dernière activité date de moins de 2 minutes. */
     public boolean estEnLigne(LocalDateTime derniereActivite) {
         return derniereActivite != null && derniereActivite.isAfter(seuilEnLigne());
+    }
+
+    /**
+     * Depuis combien de temps le membre est inactif, arrondi vers le bas : en
+     * minutes sous 1 heure, en heures sous 24 heures, en jours au-delà. Null s'il
+     * est en ligne ou n'a jamais été actif. La date exacte n'est jamais renvoyée.
+     */
+    public DureeInactivite inactifDepuis(LocalDateTime derniereActivite) {
+        if (derniereActivite == null || estEnLigne(derniereActivite)) {
+            return null;
+        }
+        Duration ecoule = Duration.between(derniereActivite, LocalDateTime.now(horloge));
+        if (ecoule.compareTo(Duration.ofHours(1)) < 0) {
+            return new DureeInactivite(ecoule.toMinutes(), UniteInactivite.MINUTES);
+        }
+        if (ecoule.compareTo(Duration.ofDays(1)) < 0) {
+            return new DureeInactivite(ecoule.toHours(), UniteInactivite.HEURES);
+        }
+        return new DureeInactivite(ecoule.toDays(), UniteInactivite.JOURS);
     }
 }

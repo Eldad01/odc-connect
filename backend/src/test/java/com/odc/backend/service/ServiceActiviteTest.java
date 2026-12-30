@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 
 import com.odc.backend.depot.UtilisateurDepot;
+import com.odc.backend.dto.DureeInactivite;
+import com.odc.backend.dto.UniteInactivite;
 
 /** Règles du statut « en ligne » : 2 minutes, une écriture par minute au plus. */
 class ServiceActiviteTest {
@@ -35,6 +37,45 @@ class ServiceActiviteTest {
     @Test
     void jamaisEnLigneSansActivite() {
         assertThat(service.estEnLigne(null)).isFalse();
+    }
+
+    // ---- Durée d'inactivité affichée dans l'annuaire, arrondie vers le bas
+
+    private DureeInactivite inactifDepuis(Duration ecoule) {
+        return service.inactifDepuis(LocalDateTime.now(horloge).minus(ecoule));
+    }
+
+    @Test
+    void inactiviteEnMinutesSousUneHeure() {
+        assertThat(inactifDepuis(Duration.ofMinutes(59)))
+                .isEqualTo(new DureeInactivite(59, UniteInactivite.MINUTES));
+        assertThat(inactifDepuis(Duration.ofMinutes(2)))
+                .isEqualTo(new DureeInactivite(2, UniteInactivite.MINUTES));
+        assertThat(inactifDepuis(Duration.ofMinutes(59).plusSeconds(59)))
+                .isEqualTo(new DureeInactivite(59, UniteInactivite.MINUTES));
+    }
+
+    @Test
+    void inactiviteEnHeuresSousVingtQuatreHeures() {
+        assertThat(inactifDepuis(Duration.ofHours(1)))
+                .isEqualTo(new DureeInactivite(1, UniteInactivite.HEURES));
+        assertThat(inactifDepuis(Duration.ofHours(23).plusMinutes(59)))
+                .isEqualTo(new DureeInactivite(23, UniteInactivite.HEURES));
+    }
+
+    @Test
+    void inactiviteEnJoursAPartirDeVingtQuatreHeures() {
+        assertThat(inactifDepuis(Duration.ofHours(24)))
+                .isEqualTo(new DureeInactivite(1, UniteInactivite.JOURS));
+        assertThat(inactifDepuis(Duration.ofDays(356)))
+                .isEqualTo(new DureeInactivite(356, UniteInactivite.JOURS));
+    }
+
+    @Test
+    void aucuneInactiviteSiEnLigneOuJamaisActif() {
+        assertThat(inactifDepuis(Duration.ofMinutes(1))).isNull();
+        assertThat(inactifDepuis(Duration.ofSeconds(119))).isNull();
+        assertThat(service.inactifDepuis(null)).isNull();
     }
 
     @Test

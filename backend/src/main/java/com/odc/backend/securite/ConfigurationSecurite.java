@@ -108,6 +108,9 @@ public class ConfigurationSecurite {
                         .requestMatchers(adresse(HttpMethod.GET, "/periodes/*/attestation")).authenticated()
                         .requestMatchers(adresse("/participants/**"), adresse("/statistiques/**"),
                                 adresse("/periodes/**")).hasRole("ADMIN")
+                        // Mon profil : tout utilisateur connecté (les administrateurs aussi)
+                        .requestMatchers(adresse("/moi/profil"), adresse("/moi/publications-enregistrees"))
+                                .authenticated()
                         .requestMatchers(adresse("/moi/**")).hasRole("PARTICIPANT")
                         // Messagerie, annuaire, positions et notifications : tout utilisateur connecté
                         .requestMatchers(adresse("/membres"), adresse("/membres/**"), adresse("/messagerie/**"),

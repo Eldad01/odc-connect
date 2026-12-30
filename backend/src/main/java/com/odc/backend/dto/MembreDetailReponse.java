@@ -6,10 +6,13 @@ import java.util.List;
 import com.odc.backend.entite.Role;
 
 /**
- * Profil public d'un membre (GET /membres/{id}), sans adresse e-mail : la date
- * de création du compte et sa relation avec l'utilisateur connecté en plus.
+ * Profil public d'un membre (GET /membres/{id}), sans adresse e-mail ni date
+ * exacte de dernière activité (inactifDepuis) : la date de création du compte et
+ * sa relation avec l'utilisateur connecté en plus, bio, ville, pays et les
+ * groupes communs (jamais le téléphone).
  */
 public record MembreDetailReponse(Long id, String nom, String prenom, Role role,
-        List<FormationReponse> formationsValidees, boolean enLigne, LocalDateTime derniereActivite,
-        LocalDateTime membreDepuis, RelationMembre relation) {
+        List<FormationReponse> formationsValidees, boolean enLigne, DureeInactivite inactifDepuis,
+        LocalDateTime membreDepuis, RelationMembre relation, String bio, String ville, String pays,
+        List<GroupeCommunReponse> groupesCommuns) {
 }

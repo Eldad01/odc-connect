@@ -62,6 +62,9 @@ public interface UtilisateurDepot extends JpaRepository<Utilisateur, Long>, JpaS
     @Query("select u from Utilisateur u where u.id = :id")
     Optional<Utilisateur> trouverPourMiseAJour(@Param("id") Long id);
 
+    /** Vrai si ce téléphone appartient déjà à un autre compte (profil, V8). */
+    boolean existsByTelephoneAndIdNot(String telephone, Long id);
+
     /** Vrai si un compte a cette adresse, sans tenir compte des majuscules (même index). */
     @Query("select count(u) > 0 from Utilisateur u where lower(u.email) = lower(:email)")
     boolean existsByEmailIgnoreCase(@Param("email") String email);

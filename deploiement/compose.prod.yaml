@@ -40,8 +40,12 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       ATTESTATIONS_DOSSIER: /donnees/attestations
+      OFFRES_DOSSIER: /donnees/offres
+      PUBLICATIONS_DOSSIER: /donnees/publications
     volumes:
       - ../backend/donnees/attestations:/donnees/attestations
+      - ../backend/donnees/offres:/donnees/offres
+      - ../backend/donnees/publications:/donnees/publications
     depends_on:
       db:
         condition: service_healthy

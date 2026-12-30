@@ -1,0 +1,39 @@
+package com.odc.backend.depot;
+
+import java.util.Collection;
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.odc.backend.entite.InscriptionEvenement;
+import com.odc.backend.entite.InscriptionEvenementId;
+
+/** Accès aux inscriptions aux événements (V10). */
+public interface InscriptionEvenementDepot extends JpaRepository<InscriptionEvenement, InscriptionEvenementId> {
+
+    /** Nombre d'inscrits par événement. */
+    interface NombreInscrits {
+        Long getEvenementId();
+
+        long getNombre();
+    }
+
+    /** Nombres d'inscrits de plusieurs événements, en une seule requête groupée. */
+    @Query("select i.id.evenementId as evenementId, count(i) as nombre from InscriptionEvenement i "
+            + "where i.id.evenementId in :evenementIds group by i.id.evenementId")
+    List<NombreInscrits> compter(@Param("evenementIds") Collection<Long> evenementIds);
+
+    long countByIdEvenementId(Long evenementId);
+
+    /** Parmi ces événements, ceux où cet utilisateur est inscrit. */
+    @Query("select i.id.evenementId from InscriptionEvenement i "
+            + "where i.id.utilisateurId = :utilisateurId and i.id.evenementId in :evenementIds")
+    List<Long> mesInscriptions(@Param("utilisateurId") Long utilisateurId,
+            @Param("evenementIds") Collection<Long> evenementIds);
+
+    /** Identifiants des inscrits d'un événement (pour les prévenir plus tard). */
+    @Query("select i.id.utilisateurId from InscriptionEvenement i where i.id.evenementId = :evenementId")
+    List<Long> inscrits(@Param("evenementId") Long evenementId);
+}

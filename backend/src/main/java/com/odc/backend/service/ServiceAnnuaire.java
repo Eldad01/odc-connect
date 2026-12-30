@@ -13,8 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.MembreDepot;
+import com.odc.backend.depot.MembreGroupeDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.FormationReponse;
+import com.odc.backend.dto.GroupeCommunReponse;
 import com.odc.backend.dto.MembreDetailReponse;
 import com.odc.backend.dto.MembreReponse;
 import com.odc.backend.entite.Role;
@@ -30,13 +32,16 @@ public class ServiceAnnuaire {
     private final UtilisateurDepot utilisateurDepot;
     private final ServiceActivite serviceActivite;
     private final ServiceRelationsMembres serviceRelations;
+    private final MembreGroupeDepot membreGroupeDepot;
 
     public ServiceAnnuaire(MembreDepot membreDepot, UtilisateurDepot utilisateurDepot,
-            ServiceActivite serviceActivite, ServiceRelationsMembres serviceRelations) {
+            ServiceActivite serviceActivite, ServiceRelationsMembres serviceRelations,
+            MembreGroupeDepot membreGroupeDepot) {
         this.membreDepot = membreDepot;
         this.utilisateurDepot = utilisateurDepot;
         this.serviceActivite = serviceActivite;
         this.serviceRelations = serviceRelations;
+        this.membreGroupeDepot = membreGroupeDepot;
     }
 
     /**
@@ -54,7 +59,8 @@ public class ServiceAnnuaire {
                 membres.getContent().stream().map(Utilisateur::getId).toList());
         return membres.map(membre -> new MembreReponse(membre.getId(), membre.getNom(), membre.getPrenom(),
                 membre.getRole(), formations.getOrDefault(membre.getId(), List.of()),
-                serviceActivite.estEnLigne(membre.getDerniereActivite()), membre.getDerniereActivite()));
+                serviceActivite.estEnLigne(membre.getDerniereActivite()),
+                serviceActivite.inactifDepuis(membre.getDerniereActivite())));
     }
 
     /** Profil public d'un membre actif et sa relation avec l'utilisateur connecté ; 404 sinon. */
@@ -64,8 +70,24 @@ public class ServiceAnnuaire {
         List<FormationReponse> formations = formationsValidees(List.of(membre.getId()))
                 .getOrDefault(membre.getId(), List.of());
         return new MembreDetailReponse(membre.getId(), membre.getNom(), membre.getPrenom(), membre.getRole(),
-                formations, serviceActivite.estEnLigne(membre.getDerniereActivite()), membre.getDerniereActivite(),
-                membre.getDateCreation(), serviceRelations.relation(moi, membre));
+                formations, serviceActivite.estEnLigne(membre.getDerniereActivite()),
+                serviceActivite.inactifDepuis(membre.getDerniereActivite()),
+                membre.getDateCreation(), serviceRelations.relation(moi, membre),
+                membre.getBio(), membre.getVille(), membre.getPays(), groupesCommuns(moi, membre));
+    }
+
+    /**
+     * Groupes dont nous sommes tous les deux membres, avec le rôle de l'autre ;
+     * vide sur son propre profil. Les deux comptes sont ACTIF (vérifié avant).
+     */
+    private List<GroupeCommunReponse> groupesCommuns(Utilisateur moi, Utilisateur membre) {
+        if (moi.getId().equals(membre.getId())) {
+            return List.of();
+        }
+        return membreGroupeDepot.enCommun(moi.getId(), membre.getId()).stream()
+                .map(adhesion -> new GroupeCommunReponse(adhesion.getGroupe().getId(),
+                        adhesion.getGroupe().getIntitule(), adhesion.getRole()))
+                .toList();
     }
 
     /** Un compte ACTIF de cet identifiant ; 404 s'il n'existe pas ou n'est pas actif. */

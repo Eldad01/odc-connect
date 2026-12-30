@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.entite.Offre;
 import com.odc.backend.entite.StatutOffre;
+import com.odc.backend.entite.TypeOffre;
 import com.odc.backend.exception.RequeteInvalideException;
 
 import jakarta.persistence.EntityManager;
@@ -39,14 +40,19 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
      */
     public static String construireSqlIdentifiants(Long formationId, String motCle, StatutOffre statut,
             Long participantMesFormations) {
-        return "SELECT o.id" + construireOu(formationId, motCle, statut, participantMesFormations)
+        return construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations, null);
+    }
+
+    public static String construireSqlIdentifiants(Long formationId, String motCle, StatutOffre statut,
+            Long participantMesFormations, TypeOffre type) {
+        return "SELECT o.id" + construireOu(formationId, motCle, statut, participantMesFormations, type)
                 + " ORDER BY o.date_publication DESC, o.id DESC";
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<Offre> rechercher(Long formationId, String motCle, StatutOffre statut,
-            Long participantMesFormations, Pageable pageable) {
+            Long participantMesFormations, TypeOffre type, Pageable pageable) {
         long decalage = pageable.getOffset();
         if (decalage > OFFSET_MAX) {
             throw new RequeteInvalideException("Le numéro de page demandé est trop grand.");
@@ -54,13 +60,13 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
         LocalDateTime maintenant = LocalDateTime.now();
 
         Query compte = entityManager.createNativeQuery(
-                "SELECT COUNT(*)" + construireOu(formationId, motCle, statut, participantMesFormations));
-        parametrer(compte, maintenant, formationId, motCle, statut, participantMesFormations);
+                "SELECT COUNT(*)" + construireOu(formationId, motCle, statut, participantMesFormations, type));
+        parametrer(compte, maintenant, formationId, motCle, statut, participantMesFormations, type);
         long total = ((Number) compte.getSingleResult()).longValue();
 
         Query identifiants = entityManager.createNativeQuery(
-                construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations));
-        parametrer(identifiants, maintenant, formationId, motCle, statut, participantMesFormations);
+                construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations, type));
+        parametrer(identifiants, maintenant, formationId, motCle, statut, participantMesFormations, type);
         identifiants.setFirstResult((int) decalage);
         identifiants.setMaxResults(pageable.getPageSize());
         List<Long> ids = identifiants.getResultList().stream()
@@ -86,7 +92,7 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
     }
 
     private static String construireOu(Long formationId, String motCle, StatutOffre statut,
-            Long participantMesFormations) {
+            Long participantMesFormations, TypeOffre type) {
         List<String> conditions = new ArrayList<>();
         if (statut == null) {
             // RG 06 : seules les offres ouvertes, même avant la tâche d'expiration.
@@ -110,11 +116,14 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
         if (motCle != null && !motCle.isBlank()) {
             conditions.add(RECHERCHE_PLEIN_TEXTE);
         }
+        if (type != null) {
+            conditions.add("o.type_contrat = :type");
+        }
         return " FROM offre o WHERE " + String.join(" AND ", conditions);
     }
 
     private void parametrer(Query requete, LocalDateTime maintenant, Long formationId, String motCle,
-            StatutOffre statut, Long participantMesFormations) {
+            StatutOffre statut, Long participantMesFormations, TypeOffre type) {
         if (statut == null) {
             requete.setParameter("maintenant", maintenant);
         } else {
@@ -128,6 +137,9 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
         }
         if (motCle != null && !motCle.isBlank()) {
             requete.setParameter("motCle", motCle.trim());
+        }
+        if (type != null) {
+            requete.setParameter("type", type.name());
         }
     }
 }

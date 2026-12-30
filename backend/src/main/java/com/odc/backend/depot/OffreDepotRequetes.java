@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 
 import com.odc.backend.entite.Offre;
 import com.odc.backend.entite.StatutOffre;
+import com.odc.backend.entite.TypeOffre;
 
 /**
  * Requêtes dynamiques de consultation des offres (US 02, US 03, US 06, RG 06,
@@ -22,8 +23,14 @@ public interface OffreDepotRequetes {
      * @param participantMesFormations identifiant du participant pour
      *                               mesFormations=true, ou null
      */
+    default Page<Offre> rechercher(Long formationId, String motCle, StatutOffre statut,
+            Long participantMesFormations, Pageable pageable) {
+        return rechercher(formationId, motCle, statut, participantMesFormations, null, pageable);
+    }
+
+    /** Même recherche, avec en plus un filtre par type d'offre (null : tous les types). */
     Page<Offre> rechercher(Long formationId, String motCle, StatutOffre statut,
-            Long participantMesFormations, Pageable pageable);
+            Long participantMesFormations, TypeOffre type, Pageable pageable);
 
     /** Charge des offres avec leurs formations ciblées en une seule requête. */
     List<Offre> trouverAvecFormations(List<Long> ids);

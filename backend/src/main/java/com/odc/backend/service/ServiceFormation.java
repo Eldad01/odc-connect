@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.odc.backend.convertisseur.FormationConvertisseur;
 import com.odc.backend.depot.ConversationDepot;
 import com.odc.backend.depot.FormationDepot;
+import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.dto.FormationReponse;
 import com.odc.backend.dto.FormationRequete;
 import com.odc.backend.entite.Formation;
@@ -24,10 +25,13 @@ public class ServiceFormation {
 
     private final FormationDepot formationDepot;
     private final ConversationDepot conversationDepot;
+    private final GroupeDepot groupeDepot;
 
-    public ServiceFormation(FormationDepot formationDepot, ConversationDepot conversationDepot) {
+    public ServiceFormation(FormationDepot formationDepot, ConversationDepot conversationDepot,
+            GroupeDepot groupeDepot) {
         this.formationDepot = formationDepot;
         this.conversationDepot = conversationDepot;
+        this.groupeDepot = groupeDepot;
     }
 
     @Transactional(readOnly = true)
@@ -70,6 +74,9 @@ public class ServiceFormation {
         }
         if (formationDepot.estCibleeParUneOffre(id)) {
             throw new ConflitException("Impossible de supprimer cette formation : des offres la ciblent.");
+        }
+        if (groupeDepot.existsByFormationId(id)) {
+            throw new ConflitException("Impossible de supprimer cette formation : des groupes y sont rattachés.");
         }
         formationDepot.delete(formation);
         journal.info("Formation supprimée : id {}", id);

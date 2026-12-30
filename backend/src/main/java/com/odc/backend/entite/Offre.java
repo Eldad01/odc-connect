@@ -1,10 +1,16 @@
 package com.odc.backend.entite;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
+import org.hibernate.annotations.BatchSize;
+
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -16,6 +22,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
@@ -44,8 +51,53 @@ public class Offre {
     @Column(name = "competences_requises", nullable = false, columnDefinition = "TEXT")
     private String competencesRequises;
 
-    @Column(name = "contact_candidature", nullable = false, length = 255)
+    /**
+     * Ancien contact de candidature (avant V9), gardé en lecture seulement :
+     * l'API n'écrit plus dedans. Le contact passe par lienSite et emailContact.
+     */
+    @Column(name = "contact_candidature", length = 255, insertable = false, updatable = false)
     private String contactCandidature;
+
+    /** Lieu de l'offre (V9), par exemple « Dakar » ou « En ligne ». */
+    @Column(name = "lieu", length = 100)
+    private String lieu;
+
+    /** Durée en texte court (V9), par exemple « 6 mois ». */
+    @Column(name = "duree", length = 50)
+    private String duree;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "contrat", length = 3)
+    private ContratOffre contrat;
+
+    /** Missions de l'offre, dans l'ordre (table offre_mission, V9). */
+    @ElementCollection
+    @CollectionTable(name = "offre_mission", joinColumns = @JoinColumn(name = "offre_id"))
+    @OrderColumn(name = "ordre")
+    @Column(name = "texte", nullable = false, length = 300)
+    @BatchSize(size = 100)
+    private List<String> missions = new ArrayList<>();
+
+    /** Lien du site de candidature (https). */
+    @Column(name = "lien_site", length = 500)
+    private String lienSite;
+
+    @Column(name = "email_contact", length = 255)
+    private String emailContact;
+
+    /** Date de clôture : manuelle, ou date limite à l'expiration (V9). */
+    @Column(name = "date_cloture")
+    private LocalDateTime dateCloture;
+
+    /** PDF de l'offre (V9) : les trois champs sont remplis ensemble, ou vides. */
+    @Column(name = "pdf_nom_origine", length = 255)
+    private String pdfNomOrigine;
+
+    @Column(name = "pdf_taille")
+    private Long pdfTaille;
+
+    @Column(name = "pdf_emplacement", length = 255)
+    private String pdfEmplacement;
 
     @Column(name = "date_publication", nullable = false, updatable = false)
     private LocalDateTime datePublication;
@@ -76,15 +128,19 @@ public class Offre {
         // constructeur exigé par JPA
     }
 
+    /**
+     * Le contact donné (ancienne forme) est rangé dans emailContact s'il contient
+     * « @ », sinon dans lienSite ; il peut être vide.
+     */
     public Offre(String titre, String organisation, TypeOffre typeContrat, String description,
-                 String competencesRequises, String contactCandidature, Utilisateur auteur) {
+                 String competencesRequises, String contact, Utilisateur auteur) {
         this.titre = titre;
         this.organisation = organisation;
         this.typeContrat = typeContrat;
         this.description = description;
         this.competencesRequises = competencesRequises;
-        this.contactCandidature = contactCandidature;
         this.auteur = auteur;
+        rangerContact(contact);
     }
 
     public Offre(String titre, String organisation, String typeContrat, String description,
@@ -152,12 +208,125 @@ public class Offre {
         this.competencesRequises = competencesRequises;
     }
 
+    /** Valeur brute de l'ancienne colonne (offres d'avant V9). */
     public String getContactCandidature() {
         return contactCandidature;
     }
 
-    public void setContactCandidature(String contactCandidature) {
-        this.contactCandidature = contactCandidature;
+    /**
+     * Contact affiché sous l'ancien nom contactCandidature : l'e-mail s'il
+     * existe, sinon le lien, sinon l'ancienne valeur.
+     */
+    public String contactAffiche() {
+        if (emailContact != null) {
+            return emailContact;
+        }
+        return lienSite != null ? lienSite : contactCandidature;
+    }
+
+    /** Range un contact de l'ancienne forme : e-mail s'il contient « @ », sinon lien. */
+    public void rangerContact(String contact) {
+        if (contact == null || contact.isBlank()) {
+            return;
+        }
+        if (contact.contains("@")) {
+            this.emailContact = contact.trim();
+        } else {
+            this.lienSite = contact.trim();
+        }
+    }
+
+    /** Vrai si l'offre a au moins un moyen de candidater : PDF, lien ou e-mail. */
+    public boolean aUnMoyenDeCandidature() {
+        return aUnPdf() || lienSite != null || emailContact != null;
+    }
+
+    public boolean aUnPdf() {
+        return pdfEmplacement != null;
+    }
+
+    /** Clôture manuelle : statut CLOTUREE et date de clôture. */
+    public void cloturer(LocalDateTime maintenant) {
+        this.statut = StatutOffre.CLOTUREE;
+        this.dateCloture = maintenant;
+    }
+
+    /** Attache un PDF (remplace l'ancien ; son fichier est effacé par le service). */
+    public void attacherPdf(String nomOrigine, long taille, String emplacement) {
+        this.pdfNomOrigine = nomOrigine;
+        this.pdfTaille = taille;
+        this.pdfEmplacement = emplacement;
+    }
+
+    public void retirerPdf() {
+        this.pdfNomOrigine = null;
+        this.pdfTaille = null;
+        this.pdfEmplacement = null;
+    }
+
+    public String getLieu() {
+        return lieu;
+    }
+
+    public void setLieu(String lieu) {
+        this.lieu = lieu;
+    }
+
+    public String getDuree() {
+        return duree;
+    }
+
+    public void setDuree(String duree) {
+        this.duree = duree;
+    }
+
+    public ContratOffre getContrat() {
+        return contrat;
+    }
+
+    public void setContrat(ContratOffre contrat) {
+        this.contrat = contrat;
+    }
+
+    public List<String> getMissions() {
+        return missions;
+    }
+
+    public void setMissions(List<String> missions) {
+        this.missions.clear();
+        this.missions.addAll(missions);
+    }
+
+    public String getLienSite() {
+        return lienSite;
+    }
+
+    public void setLienSite(String lienSite) {
+        this.lienSite = lienSite;
+    }
+
+    public String getEmailContact() {
+        return emailContact;
+    }
+
+    public void setEmailContact(String emailContact) {
+        this.emailContact = emailContact;
+    }
+
+    public LocalDateTime getDateCloture() {
+        return dateCloture;
+    }
+
+    public String getPdfNomOrigine() {
+        return pdfNomOrigine;
+    }
+
+    public Long getPdfTaille() {
+        return pdfTaille;
+    }
+
+    public String getPdfEmplacement() {
+        return pdfEmplacement;
     }
 
     public LocalDateTime getDateLimite() {

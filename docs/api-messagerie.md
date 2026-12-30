@@ -13,6 +13,7 @@ Ce document décrit les endpoints ajoutés avec la migration V5 : notifications,
 | Adresses | Qui |
 |---|---|
 | `/notifications/**`, `/membres/**`, `/messagerie/**`, `/positions/**` | tout utilisateur connecté (ADMIN et PARTICIPANT) |
+| `/moi/profil` | tout utilisateur connecté (les autres adresses `/moi/**` restent réservées aux participants) |
 | `/messagerie/demandes/**` | PARTICIPANT seulement |
 | `PATCH /messagerie/messages/{id}/epingle`, `DELETE /messagerie/messages/{id}` | ADMIN seulement |
 | `POST /signalements` | tout utilisateur connecté |
@@ -152,20 +153,33 @@ Réponse **200** :
     {
       "id": 7, "nom": "Ouédraogo", "prenom": "Awa", "role": "PARTICIPANT",
       "formationsValidees": [ { "id": 2, "intitule": "Développement web" } ],
-      "enLigne": true, "derniereActivite": "2026-12-24T10:14:40"
+      "enLigne": false, "inactifDepuis": { "valeur": 3, "unite": "HEURES" }
     }
   ],
   "totalElements": 1, "size": 20, "number": 0
 }
 ```
 
+La date exacte de dernière activité n'est jamais renvoyée. `inactifDepuis` indique depuis combien de temps le membre n'a pas été actif, arrondi vers le bas, pour afficher par exemple « vu il y a 3 h » :
+
+| Temps écoulé | `inactifDepuis` |
+|---|---|
+| en ligne (actif depuis moins de 2 minutes) ou jamais actif | `null` |
+| moins d'1 heure | `{ "valeur": 2 à 59, "unite": "MINUTES" }` |
+| de 1 heure à moins de 24 heures | `{ "valeur": 1 à 23, "unite": "HEURES" }` |
+| 24 heures et plus | `{ "valeur": 1 et plus, "unite": "JOURS" }` |
+
 ### GET /membres/{id}
 
 Rôle : tout utilisateur connecté.
 
-Renvoie les mêmes informations que la liste, plus deux champs :
+Renvoie les mêmes informations que la liste, plus :
 - `membreDepuis` : la date de création du compte ;
-- `relation` : la relation avec l'utilisateur connecté.
+- `relation` : la relation avec l'utilisateur connecté ;
+- `bio`, `ville`, `pays` : le profil rempli par le membre (`null` s'il ne l'a pas rempli) ;
+- `groupesCommuns` : les groupes (promotions) dont nous sommes tous les deux membres, avec le `role` de **l'autre** personne dans chacun (`MEMBRE`, `MODERATEUR`, `FORMATEUR`, `FORMATEUR_REFERENT` ou `INTERVENANT`), triés par intitulé. Liste vide s'il n'y en a aucun, et sur son propre profil (`relation` = `MOI`).
+
+Le téléphone n'apparaît jamais ici (ni dans aucune réponse vue par un autre membre).
 
 | `relation` | Sens | Bouton à afficher |
 |---|---|---|
@@ -183,13 +197,52 @@ Réponse **200** :
 {
   "id": 9, "nom": "Sawadogo", "prenom": "Ben", "role": "PARTICIPANT",
   "formationsValidees": [],
-  "enLigne": false, "derniereActivite": "2026-12-23T18:02:11",
+  "enLigne": false, "inactifDepuis": { "valeur": 2, "unite": "JOURS" },
   "membreDepuis": "2026-03-01T09:00:00",
-  "relation": "AUCUNE"
+  "relation": "AUCUNE",
+  "bio": "Formateur Java, passionné de data.",
+  "ville": "Ouagadougou", "pays": "Burkina Faso",
+  "groupesCommuns": [
+    { "id": 4, "intitule": "Full Stack 2026", "role": "FORMATEUR_REFERENT" }
+  ]
 }
 ```
 
 Erreur : **404** si le membre n'existe pas ou si son compte n'est pas actif.
+
+### GET /moi/profil
+
+Rôle : tout utilisateur connecté (ADMIN compris). Renvoie mon profil. Le téléphone n'est jamais renvoyé en clair : `telephoneMasque` montre ses 2 premiers et ses 2 derniers chiffres, sans le « + » (`null` si je n'en ai pas).
+
+Réponse **200** :
+
+```json
+{
+  "id": 7, "nom": "Ouédraogo", "prenom": "Awa", "email": "awa@exemple.com", "role": "PARTICIPANT",
+  "bio": "Développeuse web.", "ville": "Ouagadougou", "pays": "Burkina Faso",
+  "telephoneMasque": "22 •• •• 56"
+}
+```
+
+### PATCH /moi/profil
+
+Rôle : tout utilisateur connecté (ADMIN compris). Modifie mon profil ; la réponse est la même que `GET /moi/profil`.
+
+```json
+{ "bio": "Développeuse web.", "ville": "Ouagadougou", "pays": "Burkina Faso", "telephone": "+226 70 12 34 56" }
+```
+
+- Seuls les champs envoyés changent : un champ absent (ou `null`) garde sa valeur.
+- Une chaîne vide (`""`) efface le champ.
+- Les espaces autour des textes sont retirés.
+- `bio` : 500 caractères au plus ; `ville` et `pays` : 100 au plus.
+- `telephone` : les espaces sont retirés, puis il faut 8 à 15 chiffres, avec un « + » facultatif au début (ex. `+22670123456`). Un même numéro ne peut appartenir qu'à un seul compte.
+
+| Code | Cas |
+|---|---|
+| **200** | profil modifié |
+| **400** | `bio`, `ville` ou `pays` trop long (champ en erreur dans `champs`), ou téléphone invalide |
+| **409** | « Ce numéro de téléphone est déjà utilisé. » (le message ne dit pas par qui) |
 
 ---
 

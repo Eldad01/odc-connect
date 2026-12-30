@@ -74,6 +74,23 @@ public class Utilisateur {
     @Column(name = "confirmation_lecture", nullable = false)
     private boolean confirmationLecture = true;
 
+    /** Profil (V8), facultatif : présentation libre, 500 caractères au plus. */
+    @Column(name = "bio", length = 500)
+    private String bio;
+
+    @Column(name = "ville", length = 100)
+    private String ville;
+
+    @Column(name = "pays", length = 100)
+    private String pays;
+
+    /**
+     * Téléphone (V8), unique quand il est renseigné. Jamais renvoyé à un autre
+     * participant ni écrit dans les journaux : seul l'administrateur le voit en clair.
+     */
+    @Column(name = "telephone", length = 16)
+    private String telephone;
+
     protected Utilisateur() {
         // constructeur exigé par JPA
     }
@@ -187,5 +204,37 @@ public class Utilisateur {
 
     public void setConfirmationLecture(boolean confirmationLecture) {
         this.confirmationLecture = confirmationLecture;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public void setBio(String bio) {
+        this.bio = bio;
+    }
+
+    public String getVille() {
+        return ville;
+    }
+
+    public void setVille(String ville) {
+        this.ville = ville;
+    }
+
+    public String getPays() {
+        return pays;
+    }
+
+    public void setPays(String pays) {
+        this.pays = pays;
+    }
+
+    public String getTelephone() {
+        return telephone;
+    }
+
+    public void setTelephone(String telephone) {
+        this.telephone = telephone;
     }
 }

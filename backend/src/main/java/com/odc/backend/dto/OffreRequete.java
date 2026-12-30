@@ -1,8 +1,10 @@
 package com.odc.backend.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
+import com.odc.backend.entite.ContratOffre;
 import com.odc.backend.entite.TypeOffre;
 
 import jakarta.validation.constraints.Future;
@@ -12,7 +14,12 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
-/** Données reçues pour publier ou remplacer une offre. */
+/**
+ * Données reçues pour publier ou remplacer une offre. Il faut au moins un moyen
+ * de candidater : lienSite (https), emailContact ou, à la création, un PDF.
+ * contactCandidature (ancienne forme) reste accepté : il est rangé dans
+ * emailContact s'il contient « @ », sinon dans lienSite.
+ */
 public record OffreRequete(
 
         @NotBlank(message = "Le titre est obligatoire.")
@@ -34,7 +41,6 @@ public record OffreRequete(
         @Size(max = 5000, message = "Les compétences requises ne doivent pas dépasser 5 000 caractères.")
         String competencesRequises,
 
-        @NotBlank(message = "Un e-mail ou un lien de candidature est obligatoire.")
         @Size(max = 255, message = "Le contact de candidature ne doit pas dépasser 255 caractères.")
         String contactCandidature,
 
@@ -42,5 +48,30 @@ public record OffreRequete(
         LocalDateTime dateLimite,
 
         @NotEmpty(message = "Au moins une formation ciblée est obligatoire.")
-        Set<@NotNull @Positive Long> formationsIds) {
+        Set<@NotNull @Positive Long> formationsIds,
+
+        @Size(max = 100, message = "Le lieu ne doit pas dépasser 100 caractères.")
+        String lieu,
+
+        @Size(max = 50, message = "La durée ne doit pas dépasser 50 caractères.")
+        String duree,
+
+        ContratOffre contrat,
+
+        @Size(max = 20, message = "Une offre a 20 missions au plus.")
+        List<@Size(max = 300, message = "Une mission ne doit pas dépasser 300 caractères.") String> missions,
+
+        @Size(max = 500, message = "Le lien du site ne doit pas dépasser 500 caractères.")
+        String lienSite,
+
+        @Size(max = 255, message = "L'e-mail de contact ne doit pas dépasser 255 caractères.")
+        String emailContact) {
+
+    /** Ancienne forme, sans les champs ajoutés par V9. */
+    public OffreRequete(String titre, String organisation, TypeOffre typeContrat, String description,
+            String competencesRequises, String contactCandidature, LocalDateTime dateLimite,
+            Set<Long> formationsIds) {
+        this(titre, organisation, typeContrat, description, competencesRequises, contactCandidature, dateLimite,
+                formationsIds, null, null, null, null, null, null);
+    }
 }

@@ -1,0 +1,410 @@
+package com.odc.backend.service;
+
+import java.net.URI;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.odc.backend.depot.CategoriePublicationDepot;
+import com.odc.backend.depot.GroupeDepot;
+import com.odc.backend.depot.MembreGroupeDepot;
+import com.odc.backend.depot.PublicationDepot;
+import com.odc.backend.depot.PublicationDepot.NombreParCategorie;
+import com.odc.backend.depot.PublicationEnregistreeDepot;
+import com.odc.backend.depot.ReactionPublicationDepot;
+import com.odc.backend.depot.ReactionPublicationDepot.NombreParPublication;
+import com.odc.backend.dto.AuteurReponse;
+import com.odc.backend.dto.CategoriePublicationReponse;
+import com.odc.backend.dto.CompteursPublicationsReponse;
+import com.odc.backend.dto.ContributionsReponse;
+import com.odc.backend.dto.GroupeCourtReponse;
+import com.odc.backend.dto.ImagePublicationReponse;
+import com.odc.backend.dto.PublicationReponse;
+import com.odc.backend.dto.PublicationRequete;
+import com.odc.backend.dto.ReactionReponse;
+import com.odc.backend.entite.CategoriePublication;
+import com.odc.backend.entite.Groupe;
+import com.odc.backend.entite.MembreGroupe;
+import com.odc.backend.entite.MembreGroupeId;
+import com.odc.backend.entite.Publication;
+import com.odc.backend.entite.Role;
+import com.odc.backend.entite.RoleGroupe;
+import com.odc.backend.entite.TypeImage;
+import com.odc.backend.entite.Utilisateur;
+import com.odc.backend.exception.AccesRefuseException;
+import com.odc.backend.exception.RequeteInvalideException;
+import com.odc.backend.exception.RessourceIntrouvableException;
+
+/**
+ * Fil de la communauté, étape A (V11) : publications, j'aime, signets,
+ * compteurs et contributions.
+ * <ul>
+ * <li>Visibilité (PublicationDepot.VISIBLE) : sans groupe, tout le monde ; d'un
+ * groupe, ses membres ; l'administrateur voit tout. Invisible : 404.</li>
+ * <li>Publier : dans un groupe dont on est membre (l'administrateur, dans tout
+ * groupe) ; pour toute la communauté et dans une catégorie réservée : administrateur.</li>
+ * <li>Supprimer : l'auteur, l'administrateur, ou un modérateur ou formateur du groupe.</li>
+ * </ul>
+ */
+@Service
+public class ServicePublications {
+
+    static final String PUBLICATION_INTROUVABLE = "Publication introuvable.";
+    static final int LONGUEUR_EXTRAIT = 300;
+    static final int LIMITE_CONTRIBUTIONS_MAX = 10;
+
+    /** Rôles de groupe qui peuvent supprimer les publications des autres membres. */
+    private static final Set<RoleGroupe> ROLES_MODERATION =
+            Set.of(RoleGroupe.MODERATEUR, RoleGroupe.FORMATEUR, RoleGroupe.FORMATEUR_REFERENT);
+
+    private static final Logger journal = LoggerFactory.getLogger(ServicePublications.class);
+
+    private final PublicationDepot publicationDepot;
+    private final CategoriePublicationDepot categorieDepot;
+    private final ReactionPublicationDepot reactionDepot;
+    private final PublicationEnregistreeDepot enregistrementDepot;
+    private final GroupeDepot groupeDepot;
+    private final MembreGroupeDepot membreGroupeDepot;
+    private final ServiceAnnuaire serviceAnnuaire;
+    private final StockageImagesPublications stockageImages;
+    private final ApplicationEventPublisher evenements;
+    private final Clock horloge;
+
+    /** Image à envoyer : le fichier, son type, sa taille et son ETag (change à chaque nouvelle image). */
+    public record ImageTelechargee(Resource fichier, TypeImage type, long taille, String etag) {
+    }
+
+    public ServicePublications(PublicationDepot publicationDepot, CategoriePublicationDepot categorieDepot,
+            ReactionPublicationDepot reactionDepot, PublicationEnregistreeDepot enregistrementDepot,
+            GroupeDepot groupeDepot, MembreGroupeDepot membreGroupeDepot, ServiceAnnuaire serviceAnnuaire,
+            StockageImagesPublications stockageImages, ApplicationEventPublisher evenements, Clock horloge) {
+        this.publicationDepot = publicationDepot;
+        this.categorieDepot = categorieDepot;
+        this.reactionDepot = reactionDepot;
+        this.enregistrementDepot = enregistrementDepot;
+        this.groupeDepot = groupeDepot;
+        this.membreGroupeDepot = membreGroupeDepot;
+        this.serviceAnnuaire = serviceAnnuaire;
+        this.stockageImages = stockageImages;
+        this.evenements = evenements;
+        this.horloge = horloge;
+    }
+
+    // ---------------------------------------------------------------- lecture
+
+    /** Fil : sans groupe, mes groupes et toute la communauté ; la plus récente d'abord. */
+    @Transactional(readOnly = true)
+    public Page<PublicationReponse> fil(Utilisateur moi, Long groupeId, Long categorieId, Pageable pageable) {
+        verifierGroupeVisible(moi, groupeId);
+        Page<Publication> page = publicationDepot.fil(moi.getId(), estAdmin(moi), groupeId, categorieId,
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+        List<PublicationReponse> contenu = versReponses(moi, page.getContent(), true);
+        return page.map(publication -> contenu.get(page.getContent().indexOf(publication)));
+    }
+
+    /** Nombre de publications visibles, au total et par catégorie. */
+    @Transactional(readOnly = true)
+    public CompteursPublicationsReponse compteurs(Utilisateur moi, Long groupeId) {
+        verifierGroupeVisible(moi, groupeId);
+        Map<Long, Long> nombres = publicationDepot.compter(moi.getId(), estAdmin(moi), groupeId).stream()
+                .collect(Collectors.toMap(NombreParCategorie::getCategorieId, NombreParCategorie::getNombre));
+        List<CompteursPublicationsReponse.CompteCategorie> parCategorie = categorieDepot
+                .findAllByOrderByOrdreAscIdAsc().stream()
+                .map(categorie -> new CompteursPublicationsReponse.CompteCategorie(categorie.getId(),
+                        categorie.getLibelle(), nombres.getOrDefault(categorie.getId(), 0L)))
+                .toList();
+        long total = nombres.values().stream().mapToLong(Long::longValue).sum();
+        return new CompteursPublicationsReponse(total, parCategorie);
+    }
+
+    @Transactional(readOnly = true)
+    public PublicationReponse detail(Utilisateur moi, Long id) {
+        return versReponses(moi, List.of(visible(moi, id)), false).get(0);
+    }
+
+    /** Mes publications enregistrées que je vois encore. */
+    @Transactional(readOnly = true)
+    public Page<PublicationReponse> enregistrees(Utilisateur moi, Pageable pageable) {
+        Page<Publication> page = publicationDepot.enregistrees(moi.getId(), estAdmin(moi),
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+        List<PublicationReponse> contenu = versReponses(moi, page.getContent(), true);
+        return page.map(publication -> contenu.get(page.getContent().indexOf(publication)));
+    }
+
+    /** Contributions d'un membre actif visibles par moi : leur nombre et les dernières. */
+    @Transactional(readOnly = true)
+    public ContributionsReponse contributions(Utilisateur moi, Long membreId, int limite) {
+        if (limite < 1 || limite > LIMITE_CONTRIBUTIONS_MAX) {
+            throw new RequeteInvalideException("La limite doit être comprise entre 1 et 10.");
+        }
+        serviceAnnuaire.membreActif(membreId);
+        Page<Publication> page = publicationDepot.contributions(membreId, moi.getId(), estAdmin(moi),
+                PageRequest.of(0, limite));
+        return new ContributionsReponse(page.getTotalElements(), versReponses(moi, page.getContent(), true));
+    }
+
+    /** Image d'une publication visible ; 404 si la publication est invisible ou sans image. */
+    @Transactional(readOnly = true)
+    public ImageTelechargee image(Utilisateur moi, Long id) {
+        Publication publication = visible(moi, id);
+        if (!publication.aUneImage()) {
+            throw new RessourceIntrouvableException("Cette publication n'a pas d'image.");
+        }
+        return new ImageTelechargee(stockageImages.charger(publication.getImageEmplacement()),
+                publication.getImageType(), publication.getImageTaille(), etagImage(publication));
+    }
+
+    // ---------------------------------------------------------------- écriture
+
+    @Transactional
+    public PublicationReponse creer(Utilisateur moi, PublicationRequete requete, MultipartFile image) {
+        Groupe groupe = groupePourPublier(moi, requete.groupeId());
+        Publication publication = new Publication(moi, groupe, maintenant());
+        appliquer(moi, publication, requete);
+        if (image != null && !image.isEmpty()) {
+            if (publication.getLien() != null) {
+                throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
+            }
+            attacher(publication, image);
+        }
+        publicationDepot.save(publication);
+        evenements.publishEvent(new PublicationCreee(publication.getId(), moi.getId(),
+                groupe == null ? null : groupe.getId()));
+        journal.info("Publication créée : id {} (auteur id {})", publication.getId(), moi.getId());
+        return versReponses(moi, List.of(publication), false).get(0);
+    }
+
+    /**
+     * Modification par l'auteur : titre, texte, catégorie, lien et image (le groupe
+     * ne change pas). Une nouvelle image remplace l'ancienne ; retirerImage l'enlève.
+     */
+    @Transactional
+    public PublicationReponse modifier(Utilisateur moi, Long id, PublicationRequete requete, MultipartFile image) {
+        Publication publication = visible(moi, id);
+        if (!publication.getAuteur().getId().equals(moi.getId())) {
+            throw new AccesRefuseException("Seul l'auteur peut modifier cette publication.");
+        }
+        appliquer(moi, publication, requete);
+        String ancienneImage = publication.getImageEmplacement();
+        boolean nouvelleImage = image != null && !image.isEmpty();
+        if (nouvelleImage || Boolean.TRUE.equals(requete.retirerImage())) {
+            publication.retirerImage();
+        }
+        if (publication.getLien() != null && (nouvelleImage || publication.aUneImage())) {
+            throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
+        }
+        if (nouvelleImage) {
+            attacher(publication, image);
+        }
+        if (ancienneImage != null && !ancienneImage.equals(publication.getImageEmplacement())) {
+            stockageImages.supprimerApresCommit(ancienneImage);
+        }
+        publication.setDateModification(maintenant());
+        journal.info("Publication modifiée : id {}", id);
+        return versReponses(moi, List.of(publication), false).get(0);
+    }
+
+    /** Suppression par l'auteur, l'administrateur, ou un modérateur ou formateur du groupe. */
+    @Transactional
+    public void supprimer(Utilisateur moi, Long id) {
+        Publication publication = visible(moi, id);
+        RoleGroupe monRole = publication.getGroupe() == null ? null
+                : membreGroupeDepot.findById(new MembreGroupeId(publication.getGroupe().getId(), moi.getId()))
+                        .map(MembreGroupe::getRole).orElse(null);
+        if (!peutSupprimer(moi, publication, monRole)) {
+            throw new AccesRefuseException("Vous ne pouvez pas supprimer cette publication.");
+        }
+        String image = publication.getImageEmplacement();
+        publicationDepot.delete(publication);
+        stockageImages.supprimerApresCommit(image);
+        journal.info("Publication supprimée : id {} (par l'utilisateur id {})", id, moi.getId());
+    }
+
+    /** « J'aime » ; répété, il ne crée pas de doublon. */
+    @Transactional
+    public ReactionReponse aimer(Utilisateur moi, Long id) {
+        visible(moi, id);
+        reactionDepot.ajouter(id, moi.getId());
+        return new ReactionReponse(true, reactionDepot.countByIdPublicationId(id));
+    }
+
+    @Transactional
+    public ReactionReponse nePlusAimer(Utilisateur moi, Long id) {
+        visible(moi, id);
+        reactionDepot.retirer(id, moi.getId());
+        return new ReactionReponse(false, reactionDepot.countByIdPublicationId(id));
+    }
+
+    /** Signet ; répété, il ne crée pas de doublon. */
+    @Transactional
+    public void enregistrer(Utilisateur moi, Long id) {
+        visible(moi, id);
+        enregistrementDepot.ajouter(id, moi.getId());
+    }
+
+    @Transactional
+    public void retirerEnregistrement(Utilisateur moi, Long id) {
+        visible(moi, id);
+        enregistrementDepot.retirer(id, moi.getId());
+    }
+
+    // ---------------------------------------------------------------- règles
+
+    private static final String MESSAGE_UNE_PIECE_JOINTE =
+            "Une publication a une seule pièce jointe : une image ou un lien.";
+
+    /**
+     * Groupe où publier : sans groupe, administrateur seulement (403) ; un groupe
+     * dont je ne suis pas membre m'est invisible (404), sauf pour l'administrateur.
+     */
+    private Groupe groupePourPublier(Utilisateur moi, Long groupeId) {
+        if (groupeId == null) {
+            if (!estAdmin(moi)) {
+                throw new AccesRefuseException("Seul un administrateur peut publier pour toute la communauté.");
+            }
+            return null;
+        }
+        Groupe groupe = groupeDepot.findById(groupeId)
+                .orElseThrow(() -> new RessourceIntrouvableException("Groupe introuvable."));
+        if (!estAdmin(moi) && !membreGroupeDepot.existsById(new MembreGroupeId(groupeId, moi.getId()))) {
+            throw new RessourceIntrouvableException("Groupe introuvable.");
+        }
+        return groupe;
+    }
+
+    private void appliquer(Utilisateur moi, Publication publication, PublicationRequete requete) {
+        CategoriePublication categorie = categorieDepot.findById(requete.categorieId())
+                .orElseThrow(() -> new RessourceIntrouvableException("Catégorie introuvable."));
+        if (categorie.isReserveeAdmin() && !estAdmin(moi)) {
+            throw new AccesRefuseException("La catégorie « " + categorie.getLibelle()
+                    + " » est réservée aux administrateurs.");
+        }
+        String lien = texte(requete.lien());
+        if (lien != null && !estUnLienHttps(lien)) {
+            throw new RequeteInvalideException("Le lien doit être une adresse https valide.");
+        }
+        publication.setCategorie(categorie);
+        publication.setTitre(texte(requete.titre()));
+        publication.setTexte(requete.texte().trim());
+        publication.setLien(lien);
+    }
+
+    private void attacher(Publication publication, MultipartFile image) {
+        StockageImagesPublications.ImageStockee stockee = stockageImages.stocker(image);
+        publication.attacherImage(stockee.nomOrigine(), stockee.type(), stockee.taille(), stockee.emplacement());
+    }
+
+    private static boolean peutSupprimer(Utilisateur moi, Publication publication, RoleGroupe monRole) {
+        return estAdmin(moi) || publication.getAuteur().getId().equals(moi.getId())
+                || (monRole != null && ROLES_MODERATION.contains(monRole));
+    }
+
+    private Publication visible(Utilisateur moi, Long id) {
+        return publicationDepot.trouverVisible(id, moi.getId(), estAdmin(moi))
+                .orElseThrow(() -> new RessourceIntrouvableException(PUBLICATION_INTROUVABLE));
+    }
+
+    /** Filtre par groupe : il doit exister et être le mien (ou je suis administrateur) ; 404 sinon. */
+    private void verifierGroupeVisible(Utilisateur moi, Long groupeId) {
+        if (groupeId == null) {
+            return;
+        }
+        boolean accessible = estAdmin(moi) ? groupeDepot.existsById(groupeId)
+                : membreGroupeDepot.existsById(new MembreGroupeId(groupeId, moi.getId()));
+        if (!accessible) {
+            throw new RessourceIntrouvableException("Groupe introuvable.");
+        }
+    }
+
+    // ---------------------------------------------------------------- réponses
+
+    /**
+     * Réponses d'une liste de publications : compteurs, mes j'aime et signets,
+     * rôles des auteurs et les miens dans les groupes, en quelques requêtes groupées.
+     */
+    private List<PublicationReponse> versReponses(Utilisateur moi, List<Publication> publications, boolean extrait) {
+        if (publications.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = publications.stream().map(Publication::getId).toList();
+        Map<Long, Long> jaime = reactionDepot.compter(ids).stream()
+                .collect(Collectors.toMap(NombreParPublication::getPublicationId, NombreParPublication::getNombre));
+        Set<Long> mesJaime = new HashSet<>(reactionDepot.mesReactions(moi.getId(), ids));
+        Set<Long> mesSignets = new HashSet<>(enregistrementDepot.mesEnregistrements(moi.getId(), ids));
+        Set<Long> groupeIds = publications.stream().filter(p -> p.getGroupe() != null)
+                .map(p -> p.getGroupe().getId()).collect(Collectors.toSet());
+        Set<Long> personnes = publications.stream().map(p -> p.getAuteur().getId()).collect(Collectors.toSet());
+        personnes.add(moi.getId());
+        Map<MembreGroupeId, RoleGroupe> roles = groupeIds.isEmpty() ? Map.of()
+                : membreGroupeDepot.adhesionsDe(groupeIds, personnes).stream()
+                        .collect(Collectors.toMap(MembreGroupe::getId, MembreGroupe::getRole));
+        return publications.stream().map(publication -> {
+            Long groupeId = publication.getGroupe() == null ? null : publication.getGroupe().getId();
+            Utilisateur auteur = publication.getAuteur();
+            RoleGroupe roleAuteur = groupeId == null ? null : roles.get(new MembreGroupeId(groupeId, auteur.getId()));
+            RoleGroupe monRole = groupeId == null ? null : roles.get(new MembreGroupeId(groupeId, moi.getId()));
+            String texte = publication.getTexte();
+            boolean tronque = extrait && texte.length() > LONGUEUR_EXTRAIT;
+            CategoriePublication categorie = publication.getCategorie();
+            return new PublicationReponse(publication.getId(),
+                    new AuteurReponse(auteur.getId(), auteur.getNom(), auteur.getPrenom(), auteur.getRole(),
+                            roleAuteur),
+                    new CategoriePublicationReponse(categorie.getId(), categorie.getLibelle(), categorie.getOrdre(),
+                            categorie.isReserveeAdmin()),
+                    groupeId == null ? null : new GroupeCourtReponse(groupeId, publication.getGroupe().getIntitule()),
+                    publication.getTitre(), tronque ? texte.substring(0, LONGUEUR_EXTRAIT).strip() : texte, tronque,
+                    publication.getLien(),
+                    publication.aUneImage()
+                            ? new ImagePublicationReponse("/publications/" + publication.getId() + "/image",
+                                    publication.getImageType())
+                            : null,
+                    jaime.getOrDefault(publication.getId(), 0L), 0L, mesJaime.contains(publication.getId()),
+                    mesSignets.contains(publication.getId()), auteur.getId().equals(moi.getId()),
+                    peutSupprimer(moi, publication, monRole), publication.getDateCreation(),
+                    publication.getDateModification());
+        }).toList();
+    }
+
+    /** ETag de l'image : son nom aléatoire sur le disque, qui change à chaque nouvelle image. */
+    static String etagImage(Publication publication) {
+        String emplacement = publication.getImageEmplacement();
+        int point = emplacement.lastIndexOf('.');
+        return point > 0 ? emplacement.substring(0, point) : emplacement;
+    }
+
+    private static boolean estAdmin(Utilisateur utilisateur) {
+        return utilisateur.getRole() == Role.ADMIN;
+    }
+
+    private static boolean estUnLienHttps(String valeur) {
+        try {
+            URI lien = URI.create(valeur);
+            return "https".equalsIgnoreCase(lien.getScheme()) && lien.getHost() != null;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static String texte(String valeur) {
+        return valeur == null || valeur.isBlank() ? null : valeur.trim();
+    }
+
+    private LocalDateTime maintenant() {
+        return LocalDateTime.now(horloge);
+    }
+}
