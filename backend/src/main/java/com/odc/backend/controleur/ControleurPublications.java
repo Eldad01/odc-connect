@@ -30,8 +30,11 @@ import com.odc.backend.dto.ContributionsReponse;
 import com.odc.backend.dto.PublicationReponse;
 import com.odc.backend.dto.PublicationRequete;
 import com.odc.backend.dto.ReactionReponse;
+import com.odc.backend.dto.SondageReponse;
+import com.odc.backend.dto.VoteRequete;
 import com.odc.backend.entite.TypeImage;
 import com.odc.backend.service.ServicePublications;
+import com.odc.backend.service.ServiceSondages;
 import com.odc.backend.service.ServiceUtilisateurConnecte;
 
 import jakarta.validation.Valid;
@@ -46,11 +49,30 @@ public class ControleurPublications {
 
     private final ServicePublications servicePublications;
     private final ServiceUtilisateurConnecte utilisateurConnecte;
+    private final ServiceSondages serviceSondages;
 
     public ControleurPublications(ServicePublications servicePublications,
-            ServiceUtilisateurConnecte utilisateurConnecte) {
+            ServiceUtilisateurConnecte utilisateurConnecte, ServiceSondages serviceSondages) {
         this.servicePublications = servicePublications;
         this.utilisateurConnecte = utilisateurConnecte;
+        this.serviceSondages = serviceSondages;
+    }
+
+    /** « Sondage de la semaine » : 200 avec la publication, ou 204 s'il n'y a aucun sondage ouvert. */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/publications/sondage-en-cours")
+    public ResponseEntity<PublicationReponse> sondageEnCours(Principal principal,
+            @RequestParam(required = false) Long groupe) {
+        return servicePublications.sondageEnCours(utilisateurConnecte.actif(principal), groupe)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /** Vote (ou change de vote) tant que le sondage est ouvert. */
+    @PreAuthorize("isAuthenticated()")
+    @PutMapping("/publications/{id}/sondage/vote")
+    public SondageReponse voter(Principal principal, @PathVariable Long id, @Valid @RequestBody VoteRequete vote) {
+        return serviceSondages.voter(utilisateurConnecte.actif(principal), id, vote.optionId());
     }
 
     /** Fil paginé, la plus récente d'abord ; filtres groupe et catégorie facultatifs. */

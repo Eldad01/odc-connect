@@ -1,5 +1,8 @@
 package com.odc.backend.dto;
 
+import java.util.List;
+
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -8,7 +11,9 @@ import jakarta.validation.constraints.Size;
  * Création ou modification d'une publication. groupeId vide : toute la
  * communauté (administrateur seulement) ; il est ignoré en modification (le
  * groupe ne change pas). Une seule pièce jointe : une image ou un lien (https).
- * retirerImage (modification) enlève l'image actuelle.
+ * retirerImage (modification) enlève l'image actuelle. sondage : seulement à la
+ * création, à la place d'une image ou d'un lien. mentions : identifiants des
+ * personnes mentionnées (null en modification : inchangées).
  */
 public record PublicationRequete(
 
@@ -27,5 +32,17 @@ public record PublicationRequete(
         @Size(max = 500, message = "Le lien ne doit pas dépasser 500 caractères.")
         String lien,
 
-        Boolean retirerImage) {
+        Boolean retirerImage,
+
+        @Valid
+        SondageRequete sondage,
+
+        @Size(max = 20, message = "20 mentions au plus.")
+        List<Long> mentions) {
+
+    /** Forme de l'étape A, sans sondage ni mentions. */
+    public PublicationRequete(Long categorieId, Long groupeId, String titre, String texte, String lien,
+            Boolean retirerImage) {
+        this(categorieId, groupeId, titre, texte, lien, retirerImage, null, null);
+    }
 }

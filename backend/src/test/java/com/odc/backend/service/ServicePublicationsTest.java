@@ -25,6 +25,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.odc.backend.depot.CategoriePublicationDepot;
+import com.odc.backend.depot.CommentaireDepot;
 import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.depot.MembreGroupeDepot;
 import com.odc.backend.depot.PublicationDepot;
@@ -67,6 +68,12 @@ class ServicePublicationsTest {
     private StockageImagesPublications stockageImages;
     @Mock
     private ApplicationEventPublisher publication;
+    @Mock
+    private CommentaireDepot commentaireDepot;
+    @Mock
+    private ServiceMentions serviceMentions;
+    @Mock
+    private ServiceSondages serviceSondages;
 
     private ServicePublications service;
     private Utilisateur awa;
@@ -78,7 +85,8 @@ class ServicePublicationsTest {
     void creerService() {
         service = new ServicePublications(publicationDepot, categorieDepot, reactionDepot, enregistrementDepot,
                 groupeDepot, membreGroupeDepot, serviceAnnuaire, stockageImages, publication,
-                Clock.fixed(Instant.parse("2027-01-10T10:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2027-01-10T10:00:00Z"), ZoneOffset.UTC), commentaireDepot, serviceMentions,
+                serviceSondages);
         awa = new Utilisateur("Traoré", "Awa", "awa@exemple.com", Role.PARTICIPANT, StatutCompte.ACTIF);
         ReflectionTestUtils.setField(awa, "id", 5L);
         groupe = new Groupe(new Formation("Développement web"), "Full Stack 2026", null, LocalDateTime.now());

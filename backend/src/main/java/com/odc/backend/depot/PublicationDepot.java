@@ -3,10 +3,14 @@ package com.odc.backend.depot;
 import java.util.List;
 import java.util.Optional;
 
+import java.time.LocalDateTime;
+
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -69,6 +73,22 @@ public interface PublicationDepot extends JpaRepository<Publication, Long> {
                     + "where e.id.publicationId = p.id and e.id.utilisateurId = :utilisateurId and" + VISIBLE)
     Page<Publication> enregistrees(@Param("utilisateurId") Long utilisateurId, @Param("admin") boolean admin,
             Pageable pageable);
+
+    /** Publications visibles dont le sondage est encore ouvert, la plus récente d'abord. */
+    @EntityGraph(attributePaths = { "auteur", "categorie", "groupe" })
+    @Query("select p from Publication p left join p.groupe g where" + VISIBLE
+            + "and (:groupeId is null or g.id = :groupeId) and exists (select 1 from Sondage s "
+            + "where s.publicationId = p.id and s.dateFin > :maintenant) order by p.dateCreation desc, p.id desc")
+    List<Publication> sondagesEnCours(@Param("utilisateurId") Long utilisateurId, @Param("admin") boolean admin,
+            @Param("groupeId") Long groupeId, @Param("maintenant") LocalDateTime maintenant, Limit limite);
+
+    /**
+     * Supprime une publication en base ; la base supprime aussi tout ce qui en
+     * dépend (commentaires, j'aime, signets, sondage, votes, mentions : ON DELETE CASCADE).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from Publication p where p.id = :id")
+    int supprimerAvecDependances(@Param("id") Long id);
 
     boolean existsByCategorieId(Long categorieId);
 

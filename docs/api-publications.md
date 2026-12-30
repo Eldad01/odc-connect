@@ -3,8 +3,8 @@
 Ce document décrit les adresses du fil de la communauté pour le frontend (écrans D01, D07, D16, M01, M10 et M15).
 Toutes les erreurs suivent le format commun : `{ "date", "code", "message", "champs" }`.
 
-> **Étape A** (ce document) : publications, catégories, image, j'aime, signets, compteurs et contributions.
-> **Étape B** (à venir) : commentaires, sondages et mentions.
+> **Étape A** : publications, catégories, image, j'aime, signets, compteurs et contributions.
+> **Étape B** : commentaires, sondages et mentions (voir la partie B, plus bas).
 
 ## Règles communes
 
@@ -29,8 +29,12 @@ Une publication qu'on ne peut pas voir répond **404**, comme si elle n'existait
 
 Chaque publication renvoie `peutModifier` et `peutSupprimer`, pour afficher ou cacher les menus.
 
-**Pièce jointe :** une seule par publication, soit une **image** (JPG, PNG ou WebP, 5 Mo au plus), soit un **lien** (https).
-Le sondage viendra à l'étape B. Vidéo et fichier : plus tard.
+**Pièce jointe :** une seule par publication, au choix :
+- une **image** (JPG, PNG ou WebP, 5 Mo au plus) ;
+- un **lien** (https) ;
+- un **sondage** (partie B).
+
+Vidéo et fichier : plus tard.
 
 ## Une publication
 
@@ -52,14 +56,17 @@ Le sondage viendra à l'étape B. Vidéo et fichier : plus tard.
   "peutModifier": true,
   "peutSupprimer": true,
   "dateCreation": "2026-12-30T10:15:00",
-  "dateModification": null
+  "dateModification": null,
+  "sondage": null,
+  "mentions": [ { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" } ]
 }
 ```
 
 - **`auteur`** : jamais d'adresse e-mail. `roleGroupe` donne le rôle de l'auteur dans le groupe de la publication, ou `null`.
 - **`texte`** : dans le fil, un extrait de 300 caractères au plus ; `texteTronque: true` s'il est coupé (afficher « Lire la suite »). Dans le détail, le texte complet.
-- **`image` et `lien`** : jamais remplis ensemble.
-- **`nombreCommentaires`** : vaut 0 jusqu'à l'étape B.
+- **`image`, `lien` et `sondage`** : un seul des trois est rempli.
+- **`nombreCommentaires`** : compte les commentaires et leurs réponses. Un commentaire gardé « supprimé » ne compte pas, mais ses réponses, si.
+- **`mentions`** : les personnes mentionnées, sans e-mail.
 
 ## Lecture
 
@@ -176,7 +183,7 @@ Si l'image est refusée, la publication n'est pas créée.
 | Code | Cas |
 |---|---|
 | **201** | publication créée |
-| **400** | texte vide ou trop long (5 000), titre trop long (150), lien qui n'est pas en https, image **et** lien, image refusée (pas JPG/PNG/WebP, plus de 5 Mo) |
+| **400** | texte vide ou trop long (5 000), titre trop long (150), lien qui n'est pas en https, plus d'une pièce jointe (image, lien, sondage), image refusée (pas JPG/PNG/WebP, plus de 5 Mo), sondage invalide, mention refusée |
 | **403** | publication pour toute la communauté ou catégorie réservée, par un participant |
 | **404** | groupe dont je ne suis pas membre, ou catégorie introuvable |
 
@@ -184,12 +191,18 @@ Si l'image est refusée, la publication n'est pas créée.
 
 - **Corps** : le même que la création, en JSON ou en multipart pour remplacer l'image.
 - **Retirer l'image** : `"retirerImage": true`.
+- **Sondage** : il ne change plus après la création (le champ `sondage` est ignoré), et on ne peut pas ajouter d'image ni de lien à une publication qui en a un.
+- **Mentions** : `"mentions": [ … ]` remplace la liste ; absentes (`null`), elles ne changent pas.
 - **Groupe** : il ne change pas, `groupeId` est ignoré.
 - **Erreurs** : **403** si je ne suis pas l'auteur ; mêmes contrôles qu'à la création.
 
 ### DELETE /publications/{id}
 
-**204**. **403** si je n'ai pas le droit (voir les règles communes). Les j'aime, les signets et l'image sont supprimés avec la publication.
+**204**. **403** si je n'ai pas le droit (voir les règles communes). Tout ce qui dépend de la publication est supprimé avec elle :
+- les j'aime et les signets, l'image ;
+- les commentaires et leurs j'aime ;
+- le sondage, ses options et ses votes ;
+- les mentions.
 
 Un groupe qui a des publications ne peut pas être supprimé : `DELETE /groupes/{id}` répond **409**,
 « Impossible de supprimer ce groupe : des publications y sont rattachées. ».
@@ -219,10 +232,124 @@ Catégories de départ :
 4. Question
 5. Ressource
 
+## Partie B : commentaires
+
+Tout compte actif qui voit la publication peut commenter. Il n'y a qu'**un seul niveau de réponses** :
+une réponse à une réponse est rangée sous le commentaire principal.
+
+### Un commentaire
+
+```json
+{
+  "id": 81,
+  "publicationId": 42,
+  "parentId": null,
+  "auteur": { "id": 9, "nom": "Sawadogo", "prenom": "Moussa", "role": "PARTICIPANT", "roleGroupe": "MEMBRE" },
+  "texte": "Regarde la doc officielle, elle est très claire.",
+  "supprime": false,
+  "mentions": [ { "id": 7, "nom": "Ouédraogo", "prenom": "Awa" } ],
+  "nombreJaime": 2,
+  "jaime": false,
+  "peutSupprimer": false,
+  "dateCreation": "2026-12-30T11:02:00",
+  "nombreReponses": 5,
+  "reponses": [ { "id": 90, "parentId": 81, "texte": "Merci !", "…": "…" } ]
+}
+```
+
+- **`reponses`** : les 3 réponses les plus récentes (les autres : `GET /commentaires/{id}/reponses`).
+- **Commentaire principal supprimé qui a des réponses** : il garde sa place, avec `supprime: true` et `texte: null`. Afficher « Ce commentaire a été supprimé ».
+- **Sans réponse** : un commentaire supprimé disparaît. Quand la dernière réponse d'un commentaire gardé « supprimé » disparaît, il disparaît aussi.
+
+### Routes
+
+| Route | Effet |
+|---|---|
+| `GET /publications/{id}/commentaires?page=&size=` | commentaires principaux, le plus récent d'abord, avec leurs 3 dernières réponses |
+| `GET /commentaires/{id}/reponses?page=&size=` | toutes les réponses d'un commentaire, la plus récente d'abord |
+| `POST /publications/{id}/commentaires` | `{ "texte": "…", "parentId": 81, "mentions": [7] }` ; **201** |
+| `DELETE /commentaires/{id}` | **204** ; l'auteur, l'administrateur, ou un MODERATEUR, FORMATEUR ou FORMATEUR_REFERENT du groupe (403 sinon) |
+| `PUT` / `DELETE /commentaires/{id}/reaction` | j'aime : **200** `{ "jaime": true, "nombreJaime": 3 }`, sans doublon |
+
+| Code | Cas |
+|---|---|
+| **400** | texte vide ou de plus de 2 000 caractères, mention refusée |
+| **404** | publication invisible, commentaire introuvable ou supprimé (j'aime) |
+| **409** | réponse à un commentaire supprimé |
+
+## Partie B : sondages
+
+Un sondage est la pièce jointe d'une **nouvelle** publication :
+- 2 à 5 options, différentes ;
+- ouvert 3, 7 ou 14 jours ;
+- il ne change plus ensuite.
+
+```json
+{
+  "categorieId": 4, "groupeId": 4, "texte": "Votez pour le prochain atelier !",
+  "sondage": { "question": "Quel atelier en février ?", "options": ["Angular", "Spring", "Docker"], "dureeJours": 7 }
+}
+```
+
+### Le sondage dans la publication
+
+```json
+"sondage": {
+  "question": "Quel atelier en février ?",
+  "options": [
+    { "id": 11, "libelle": "Angular", "votes": 12, "pourcentage": 60 },
+    { "id": 12, "libelle": "Spring", "votes": 6, "pourcentage": 30 },
+    { "id": 13, "libelle": "Docker", "votes": 2, "pourcentage": 10 }
+  ],
+  "nombreVotes": 20,
+  "dateFin": "2027-01-06T10:15:00",
+  "ouvert": true,
+  "monVote": 11,
+  "resultatsVisibles": true
+}
+```
+
+- **Avant d'avoir voté** (`resultatsVisibles: false`) : on voit la question, les options et `nombreVotes`, mais `votes` et `pourcentage` valent `null`, pour ne pas influencer le vote.
+- **Résultats visibles** : après avoir voté, une fois le sondage fermé, et toujours pour l'auteur et l'administrateur.
+- **`pourcentage`** : arrondi à l'entier, donc la somme peut faire 99 ou 101.
+
+### PUT /publications/{id}/sondage/vote
+
+Corps `{ "optionId": 11 }`. Réponse **200** : le sondage, avec les résultats.
+
+Un seul vote par membre, qu'on peut changer tant que le sondage est ouvert.
+
+| Code | Cas |
+|---|---|
+| **400** | option qui n'est pas de ce sondage |
+| **404** | publication invisible, ou sans sondage |
+| **409** | « Le sondage est fermé. » |
+
+### GET /publications/sondage-en-cours?groupe=
+
+Pour l'encadré « Sondage de la semaine ». Renvoie la publication visible la plus récente dont le sondage est encore ouvert (**200**), ou **204** s'il n'y en a pas. Avec `groupe`, seulement dans ce groupe (404 si je n'en suis pas membre).
+
+## Partie B : mentions
+
+Une publication ou un commentaire peut mentionner des personnes : `"mentions": [7, 9]`, 20 au plus. Le texte n'est pas analysé : c'est le frontend qui affiche « @Prénom Nom » et qui envoie la liste.
+
+| Publication | Personnes acceptées |
+|---|---|
+| d'un groupe | les membres actifs du groupe et les administrateurs actifs |
+| de toute la communauté | tout compte actif |
+
+- **Doublons et auteur** : ils sont retirés sans erreur.
+- **Autre personne** : un compte suspendu ou un non-membre répond **400**.
+
 ## Notifications (plus tard)
 
-Ce lot n'envoie rien. Après chaque création, le backend publie l'événement interne
-`PublicationCreee(publicationId, auteurId, groupeId)`, que le lot des notifications écoutera.
+Ce lot n'envoie rien. Le backend publie des événements internes, que le lot des notifications écoutera :
+
+| Événement interne | Quand |
+|---|---|
+| `PublicationCreee(publicationId, auteurId, groupeId)` | après la création d'une publication |
+| `CommentaireAjoute(commentaireId, publicationId, auteurId, parentId)` | après chaque commentaire |
+| `MentionAjoutee(utilisateurId, auteurId, publicationId, commentaireId)` | pour chaque personne **nouvellement** mentionnée (`commentaireId` vide pour une publication) |
 
 Les images sont rangées dans le dossier `PUBLICATIONS_DOSSIER` (`backend/donnees/publications` par défaut),
 sauvegardé chaque nuit comme les attestations (voir `docs/sauvegarde.md`).

@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -13,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.odc.backend.depot.CategoriePublicationDepot;
+import com.odc.backend.depot.CommentaireDepot;
 import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.depot.MembreGroupeDepot;
 import com.odc.backend.depot.PublicationDepot;
@@ -34,9 +37,11 @@ import com.odc.backend.dto.CompteursPublicationsReponse;
 import com.odc.backend.dto.ContributionsReponse;
 import com.odc.backend.dto.GroupeCourtReponse;
 import com.odc.backend.dto.ImagePublicationReponse;
+import com.odc.backend.dto.PersonneReponse;
 import com.odc.backend.dto.PublicationReponse;
 import com.odc.backend.dto.PublicationRequete;
 import com.odc.backend.dto.ReactionReponse;
+import com.odc.backend.dto.SondageReponse;
 import com.odc.backend.entite.CategoriePublication;
 import com.odc.backend.entite.Groupe;
 import com.odc.backend.entite.MembreGroupe;
@@ -84,6 +89,9 @@ public class ServicePublications {
     private final StockageImagesPublications stockageImages;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
+    private final CommentaireDepot commentaireDepot;
+    private final ServiceMentions serviceMentions;
+    private final ServiceSondages serviceSondages;
 
     /** Image à envoyer : le fichier, son type, sa taille et son ETag (change à chaque nouvelle image). */
     public record ImageTelechargee(Resource fichier, TypeImage type, long taille, String etag) {
@@ -92,7 +100,8 @@ public class ServicePublications {
     public ServicePublications(PublicationDepot publicationDepot, CategoriePublicationDepot categorieDepot,
             ReactionPublicationDepot reactionDepot, PublicationEnregistreeDepot enregistrementDepot,
             GroupeDepot groupeDepot, MembreGroupeDepot membreGroupeDepot, ServiceAnnuaire serviceAnnuaire,
-            StockageImagesPublications stockageImages, ApplicationEventPublisher evenements, Clock horloge) {
+            StockageImagesPublications stockageImages, ApplicationEventPublisher evenements, Clock horloge,
+            CommentaireDepot commentaireDepot, ServiceMentions serviceMentions, ServiceSondages serviceSondages) {
         this.publicationDepot = publicationDepot;
         this.categorieDepot = categorieDepot;
         this.reactionDepot = reactionDepot;
@@ -103,6 +112,9 @@ public class ServicePublications {
         this.stockageImages = stockageImages;
         this.evenements = evenements;
         this.horloge = horloge;
+        this.commentaireDepot = commentaireDepot;
+        this.serviceMentions = serviceMentions;
+        this.serviceSondages = serviceSondages;
     }
 
     // ---------------------------------------------------------------- lecture
@@ -169,6 +181,14 @@ public class ServicePublications {
                 publication.getImageType(), publication.getImageTaille(), etagImage(publication));
     }
 
+    /** « Sondage de la semaine » : la publication visible la plus récente dont le sondage est ouvert. */
+    @Transactional(readOnly = true)
+    public Optional<PublicationReponse> sondageEnCours(Utilisateur moi, Long groupeId) {
+        verifierGroupeVisible(moi, groupeId);
+        return publicationDepot.sondagesEnCours(moi.getId(), estAdmin(moi), groupeId, maintenant(), Limit.of(1))
+                .stream().findFirst().map(publication -> versReponses(moi, List.of(publication), true).get(0));
+    }
+
     // ---------------------------------------------------------------- écriture
 
     @Transactional
@@ -176,13 +196,22 @@ public class ServicePublications {
         Groupe groupe = groupePourPublier(moi, requete.groupeId());
         Publication publication = new Publication(moi, groupe, maintenant());
         appliquer(moi, publication, requete);
-        if (image != null && !image.isEmpty()) {
-            if (publication.getLien() != null) {
-                throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
-            }
+        boolean avecImage = image != null && !image.isEmpty();
+        int piecesJointes = (avecImage ? 1 : 0) + (publication.getLien() != null ? 1 : 0)
+                + (requete.sondage() != null ? 1 : 0);
+        if (piecesJointes > 1) {
+            throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
+        }
+        List<String> options = requete.sondage() == null ? null : serviceSondages.valider(requete.sondage());
+        Set<Long> mentions = serviceMentions.valider(moi, publication, requete.mentions());
+        if (avecImage) {
             attacher(publication, image);
         }
         publicationDepot.save(publication);
+        if (options != null) {
+            serviceSondages.creer(publication, requete.sondage(), options);
+        }
+        serviceMentions.remplacerDansPublication(moi, publication, mentions);
         evenements.publishEvent(new PublicationCreee(publication.getId(), moi.getId(),
                 groupe == null ? null : groupe.getId()));
         journal.info("Publication créée : id {} (auteur id {})", publication.getId(), moi.getId());
@@ -205,8 +234,14 @@ public class ServicePublications {
         if (nouvelleImage || Boolean.TRUE.equals(requete.retirerImage())) {
             publication.retirerImage();
         }
-        if (publication.getLien() != null && (nouvelleImage || publication.aUneImage())) {
+        boolean sondage = serviceSondages.existe(id);
+        if ((publication.getLien() != null && (nouvelleImage || publication.aUneImage()))
+                || (sondage && (publication.getLien() != null || nouvelleImage || publication.aUneImage()))) {
             throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
+        }
+        if (requete.mentions() != null) {
+            serviceMentions.remplacerDansPublication(moi, publication,
+                    serviceMentions.valider(moi, publication, requete.mentions()));
         }
         if (nouvelleImage) {
             attacher(publication, image);
@@ -230,7 +265,7 @@ public class ServicePublications {
             throw new AccesRefuseException("Vous ne pouvez pas supprimer cette publication.");
         }
         String image = publication.getImageEmplacement();
-        publicationDepot.delete(publication);
+        publicationDepot.supprimerAvecDependances(id);
         stockageImages.supprimerApresCommit(image);
         journal.info("Publication supprimée : id {} (par l'utilisateur id {})", id, moi.getId());
     }
@@ -266,7 +301,7 @@ public class ServicePublications {
     // ---------------------------------------------------------------- règles
 
     private static final String MESSAGE_UNE_PIECE_JOINTE =
-            "Une publication a une seule pièce jointe : une image ou un lien.";
+            "Une publication a une seule pièce jointe : une image, un lien ou un sondage.";
 
     /**
      * Groupe où publier : sans groupe, administrateur seulement (403) ; un groupe
@@ -309,12 +344,19 @@ public class ServicePublications {
         publication.attacherImage(stockee.nomOrigine(), stockee.type(), stockee.taille(), stockee.emplacement());
     }
 
+    /** Règle de suppression, partagée avec les commentaires : auteur, administrateur, modérateur ou formateur. */
+    static boolean peutModerer(Utilisateur moi, Long auteurId, RoleGroupe monRole) {
+        return estAdmin(moi) || auteurId.equals(moi.getId())
+                || (monRole != null && ROLES_MODERATION.contains(monRole));
+    }
+
     private static boolean peutSupprimer(Utilisateur moi, Publication publication, RoleGroupe monRole) {
         return estAdmin(moi) || publication.getAuteur().getId().equals(moi.getId())
                 || (monRole != null && ROLES_MODERATION.contains(monRole));
     }
 
-    private Publication visible(Utilisateur moi, Long id) {
+    /** Une publication visible par moi ; 404 sinon (utilisé aussi par les commentaires). */
+    Publication visible(Utilisateur moi, Long id) {
         return publicationDepot.trouverVisible(id, moi.getId(), estAdmin(moi))
                 .orElseThrow(() -> new RessourceIntrouvableException(PUBLICATION_INTROUVABLE));
     }
@@ -346,6 +388,10 @@ public class ServicePublications {
                 .collect(Collectors.toMap(NombreParPublication::getPublicationId, NombreParPublication::getNombre));
         Set<Long> mesJaime = new HashSet<>(reactionDepot.mesReactions(moi.getId(), ids));
         Set<Long> mesSignets = new HashSet<>(enregistrementDepot.mesEnregistrements(moi.getId(), ids));
+        Map<Long, Long> commentaires = commentaireDepot.compterParPublication(ids).stream()
+                .collect(Collectors.toMap(CommentaireDepot.NombreParCle::getCle, CommentaireDepot.NombreParCle::getNombre));
+        Map<Long, List<PersonneReponse>> mentions = serviceMentions.dansPublications(ids);
+        Map<Long, SondageReponse> sondages = serviceSondages.reponses(moi, publications);
         Set<Long> groupeIds = publications.stream().filter(p -> p.getGroupe() != null)
                 .map(p -> p.getGroupe().getId()).collect(Collectors.toSet());
         Set<Long> personnes = publications.stream().map(p -> p.getAuteur().getId()).collect(Collectors.toSet());
@@ -373,10 +419,12 @@ public class ServicePublications {
                             ? new ImagePublicationReponse("/publications/" + publication.getId() + "/image",
                                     publication.getImageType())
                             : null,
-                    jaime.getOrDefault(publication.getId(), 0L), 0L, mesJaime.contains(publication.getId()),
+                    jaime.getOrDefault(publication.getId(), 0L), commentaires.getOrDefault(publication.getId(), 0L),
+                    mesJaime.contains(publication.getId()),
                     mesSignets.contains(publication.getId()), auteur.getId().equals(moi.getId()),
                     peutSupprimer(moi, publication, monRole), publication.getDateCreation(),
-                    publication.getDateModification());
+                    publication.getDateModification(), sondages.get(publication.getId()),
+                    mentions.getOrDefault(publication.getId(), List.of()));
         }).toList();
     }
 
