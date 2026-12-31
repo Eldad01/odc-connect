@@ -27,6 +27,18 @@ public class LiensFrontend {
         return construire("/nouveau-mot-de-passe", jeton);
     }
 
+    /**
+     * Lien d'inscription par invitation : le jeton est dans le fragment (#jeton=…),
+     * que le navigateur n'envoie jamais au serveur ni dans les journaux d'accès.
+     */
+    public String inscription(String jeton) {
+        return UriComponentsBuilder.fromUriString(urlFrontend)
+                .path("/inscription")
+                .fragment("jeton=" + jeton)
+                .build()
+                .toUriString();
+    }
+
     private String construire(String chemin, String jeton) {
         return UriComponentsBuilder.fromUriString(urlFrontend)
                 .path(chemin)

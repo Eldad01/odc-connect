@@ -70,6 +70,8 @@ public class ConfigurationSecurite {
             adresse("/auth/renouvellement"),
             adresse("/auth/mot-de-passe-oublie"),
             adresse("/auth/nouveau-mot-de-passe"),
+            adresse(HttpMethod.POST, "/invitations/verification"),
+            adresse(HttpMethod.POST, "/invitations/inscription"),
             adresse("/actuator/health"),
             adresse("/actuator/health/**"),
             adresse("/swagger-ui.html"),

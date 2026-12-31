@@ -256,6 +256,15 @@ public class ServiceAuthentification {
         return aUnMotDePasse && correspond;
     }
 
+    /**
+     * Ouvre la session d'un compte qui vient d'être créé par un lien d'invitation :
+     * même jeton d'accès et même jeton de renouvellement qu'une connexion. Appelée
+     * dans la transaction de l'inscription (elle s'y joint).
+     */
+    public SessionOuverte ouvrirSessionApresInscription(Long utilisateurId) {
+        return transactionEcriture.execute(statut -> ouvrirSession(compteVerrouille(utilisateurId)));
+    }
+
     private SessionOuverte ouvrirSession(Utilisateur utilisateur) {
         JetonAccesReponse acces = new JetonAccesReponse(
                 serviceJetonAcces.creer(utilisateur),

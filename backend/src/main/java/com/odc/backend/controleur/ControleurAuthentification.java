@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.time.Duration;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -88,7 +89,12 @@ public class ControleurAuthentification {
     }
 
     private static ResponseEntity<JetonAccesReponse> reponseSession(SessionOuverte session) {
-        return ResponseEntity.ok()
+        return reponseSession(session, HttpStatus.OK);
+    }
+
+    /** Réponse d'une session ouverte : jeton d'accès et cookie de renouvellement (aussi après une inscription). */
+    static ResponseEntity<JetonAccesReponse> reponseSession(SessionOuverte session, HttpStatus statut) {
+        return ResponseEntity.status(statut)
                 .header(HttpHeaders.SET_COOKIE, cookie(session.jetonRenouvellement(), DUREE_COOKIE).toString())
                 .body(session.acces());
     }

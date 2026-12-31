@@ -51,6 +51,14 @@ public class GestionnaireErreurs {
                 .body(ReponseErreur.de(HttpStatus.SERVICE_UNAVAILABLE.value(), e.getMessage()));
     }
 
+    /** 429 : trop de requêtes sur une route publique ; Retry-After dit quand réessayer. */
+    @ExceptionHandler(TropDeRequetesException.class)
+    public ResponseEntity<ReponseErreur> tropDeRequetes(TropDeRequetesException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getReessayerApresSecondes()))
+                .body(ReponseErreur.de(HttpStatus.TOO_MANY_REQUESTS.value(), e.getMessage()));
+    }
+
     /** 400 : champs invalides (@Valid sur un DTO). */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ReponseErreur> validation(MethodArgumentNotValidException e) {

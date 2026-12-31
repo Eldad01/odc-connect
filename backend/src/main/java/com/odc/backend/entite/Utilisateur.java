@@ -91,6 +91,14 @@ public class Utilisateur {
     @Column(name = "telephone", length = 16)
     private String telephone;
 
+    /** Date d'acceptation de la charte de la communauté (inscription par lien, V14). */
+    @Column(name = "date_acceptation_charte")
+    private LocalDateTime dateAcceptationCharte;
+
+    /** Lien d'invitation qui a servi à créer le compte (V14) ; vide pour une invitation par e-mail. */
+    @Column(name = "lien_invitation_id")
+    private Long lienInvitationId;
+
     protected Utilisateur() {
         // constructeur exigé par JPA
     }
@@ -236,5 +244,21 @@ public class Utilisateur {
 
     public void setTelephone(String telephone) {
         this.telephone = telephone;
+    }
+
+    public LocalDateTime getDateAcceptationCharte() {
+        return dateAcceptationCharte;
+    }
+
+    public void setDateAcceptationCharte(LocalDateTime dateAcceptationCharte) {
+        this.dateAcceptationCharte = dateAcceptationCharte;
+    }
+
+    public Long getLienInvitationId() {
+        return lienInvitationId;
+    }
+
+    public void setLienInvitationId(Long lienInvitationId) {
+        this.lienInvitationId = lienInvitationId;
     }
 }
