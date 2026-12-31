@@ -2,9 +2,11 @@ package com.odc.backend.service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -20,6 +22,11 @@ import com.odc.backend.dto.GroupeCommunReponse;
 import com.odc.backend.dto.MembreDetailReponse;
 import com.odc.backend.dto.MembreReponse;
 import com.odc.backend.entite.Role;
+import com.odc.backend.dto.CompteursMembresReponse;
+import com.odc.backend.entite.CategorieMembre;
+import com.odc.backend.entite.MembreGroupe;
+import com.odc.backend.entite.RoleAffiche;
+import com.odc.backend.entite.TriMembres;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.RessourceIntrouvableException;
@@ -51,16 +58,55 @@ public class ServiceAnnuaire {
      */
     @Transactional(readOnly = true)
     public Page<MembreReponse> lister(Long formationId, boolean enLigne, Role role, String nom, Pageable pageable) {
+        return lister(formationId, enLigne, role, nom, null, TriMembres.NOM, pageable);
+    }
+
+    /**
+     * Lot 11 : en plus, la catégorie (une seule par personne) et le tri (NOM par
+     * défaut, ou ACTIVITE). Chaque membre a son rôle affiché et ses promotions,
+     * lus en une requête groupée pour toute la page.
+     */
+    @Transactional(readOnly = true)
+    public Page<MembreReponse> lister(Long formationId, boolean enLigne, Role role, String nom,
+            CategorieMembre categorie, TriMembres tri, Pageable pageable) {
         String prefixe = nom == null ? "" : echapperLike(nom.trim().toLowerCase(Locale.ROOT));
         Page<Utilisateur> membres = membreDepot.chercher(role == null ? "" : role.name(), prefixe + "%", enLigne,
-                serviceActivite.seuilEnLigne(), formationId == null ? 0 : formationId,
-                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
-        Map<Long, List<FormationReponse>> formations = formationsValidees(
-                membres.getContent().stream().map(Utilisateur::getId).toList());
-        return membres.map(membre -> new MembreReponse(membre.getId(), membre.getNom(), membre.getPrenom(),
-                membre.getRole(), formations.getOrDefault(membre.getId(), List.of()),
-                serviceActivite.estEnLigne(membre.getDerniereActivite()),
-                serviceActivite.inactifDepuis(membre.getDerniereActivite())));
+                serviceActivite.seuilEnLigne(), formationId == null ? 0 : formationId, categorie,
+                tri == null ? TriMembres.NOM : tri, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+        List<Long> ids = membres.getContent().stream().map(Utilisateur::getId).toList();
+        Map<Long, List<FormationReponse>> formations = formationsValidees(ids);
+        Map<Long, List<MembreGroupe>> adhesions = ids.isEmpty() ? Map.of()
+                : membreGroupeDepot.adhesionsDe(ids).stream()
+                        .collect(Collectors.groupingBy(m -> m.getId().getUtilisateurId()));
+        return membres.map(membre -> {
+            List<MembreGroupe> siennes = adhesions.getOrDefault(membre.getId(), List.of());
+            RoleAffiche roleAffiche = roleAffiche(membre, siennes);
+            return new MembreReponse(membre.getId(), membre.getNom(), membre.getPrenom(), membre.getRole(),
+                    formations.getOrDefault(membre.getId(), List.of()),
+                    serviceActivite.estEnLigne(membre.getDerniereActivite()),
+                    serviceActivite.inactifDepuis(membre.getDerniereActivite()), roleAffiche,
+                    roleAffiche.getLibelle(), siennes.stream().map(m -> m.getGroupe().getIntitule()).toList());
+        });
+    }
+
+    /** Compteurs de l'annuaire, sur la même base que GET /membres (comptes ACTIF, même filtre de formation). */
+    @Transactional(readOnly = true)
+    public CompteursMembresReponse compteurs(Long formationId) {
+        long[] c = membreDepot.compter(serviceActivite.seuilEnLigne(), formationId == null ? 0 : formationId);
+        return new CompteursMembresReponse(c[0], c[1], c[2], c[3], c[4]);
+    }
+
+    /**
+     * Administrateur pour un compte ADMIN ; sinon le plus haut rôle dans ses
+     * groupes (Formateur référent, Formateur, Modérateur, Intervenant) ; sinon
+     * Participant.
+     */
+    static RoleAffiche roleAffiche(Utilisateur membre, List<MembreGroupe> adhesions) {
+        if (membre.getRole() == Role.ADMIN) {
+            return RoleAffiche.ADMINISTRATEUR;
+        }
+        return adhesions.stream().map(m -> RoleAffiche.depuis(m.getRole())).min(Comparator.naturalOrder())
+                .orElse(RoleAffiche.PARTICIPANT);
     }
 
     /** Profil public d'un membre actif et sa relation avec l'utilisateur connecté ; 404 sinon. */

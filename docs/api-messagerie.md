@@ -254,7 +254,11 @@ Rôle : tout utilisateur connecté. Liste les comptes **ACTIF**, triés par nom 
 | `enLigne=true` | seulement les membres en ligne |
 | `role` | `ADMIN` ou `PARTICIPANT` ; une autre valeur répond 400 |
 | `nom` | début du nom **ou** du prénom, sans tenir compte des majuscules |
+| `categorie` (lot 11) | `MEMBRES`, `MODERATEURS` ou `ADMINISTRATEURS` (voir plus bas) ; une autre valeur répond 400 |
+| `tri` (lot 11) | `NOM` (par défaut : nom, prénom, id) ou `ACTIVITE` (le plus récemment actif d'abord, les comptes jamais actifs à la fin, puis nom, prénom et id) ; une autre valeur répond 400 |
 | `page`, `size` | pagination |
+
+Tous les filtres se combinent. Avec `formation`, seuls les participants restent (comme avant le lot 11).
 
 Réponse **200** :
 
@@ -264,12 +268,39 @@ Réponse **200** :
     {
       "id": 7, "nom": "Ouédraogo", "prenom": "Awa", "role": "PARTICIPANT",
       "formationsValidees": [ { "id": 2, "intitule": "Développement web" } ],
-      "enLigne": false, "inactifDepuis": { "valeur": 3, "unite": "HEURES" }
+      "enLigne": false, "inactifDepuis": { "valeur": 3, "unite": "HEURES" },
+      "roleAffiche": "FORMATEUR_REFERENT", "libelleRole": "Formateur référent",
+      "promotions": [ "Full Stack 2025", "Full Stack 2026" ]
     }
   ],
   "totalElements": 1, "size": 20, "number": 0
 }
 ```
+
+**Rôle affiché (lot 11)** : `ADMINISTRATEUR` pour un compte ADMIN ; sinon le plus haut rôle de la personne dans
+ses groupes, dans cet ordre : `FORMATEUR_REFERENT` > `FORMATEUR` > `MODERATEUR` > `INTERVENANT` ; sinon
+`PARTICIPANT`. `libelleRole` est le texte à afficher (« Formateur référent »…). `promotions` : les intitulés de
+tous ses groupes, par ordre alphabétique.
+
+**Catégorie (lot 11)**, une seule par personne :
+
+| `categorie` | Qui |
+|---|---|
+| `ADMINISTRATEURS` | comptes ADMIN |
+| `MODERATEURS` | participants qui ont au moins un rôle Modérateur, Formateur, Formateur référent ou Intervenant dans un groupe |
+| `MEMBRES` | les autres participants |
+
+### GET /membres/compteurs (lot 11)
+
+Rôle : tout utilisateur connecté. Paramètre facultatif `formation`. Les compteurs portent sur **exactement les
+mêmes comptes** que `GET /membres` avec la même formation : `tous` vaut le `totalElements` de la liste.
+
+```json
+{ "tous": 328, "membres": 318, "moderateurs": 6, "administrateurs": 4, "enLigne": 12 }
+```
+
+`tous = membres + moderateurs + administrateurs`. `enLigne` n'est pas une catégorie : il compte les comptes
+en ligne parmi `tous`. Le code n'a pas de réglage pour masquer son statut en ligne : il sera décidé au lot 12.
 
 La date exacte de dernière activité n'est jamais renvoyée. `inactifDepuis` indique depuis combien de temps le membre n'a pas été actif, arrondi vers le bas, pour afficher par exemple « vu il y a 3 h » :
 

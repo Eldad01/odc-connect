@@ -84,4 +84,9 @@ public interface MembreGroupeDepot extends JpaRepository<MembreGroupe, MembreGro
             + "and (:tousStatuts = true or u.statut = com.odc.backend.entite.StatutCompte.ACTIF) "
             + "and m.role <> com.odc.backend.entite.RoleGroupe.MEMBRE" + ORDRE)
     List<MembreGroupe> encadrement(@Param("groupeId") Long groupeId, @Param("tousStatuts") boolean tousStatuts);
+
+    /** Adhésions de ces personnes, avec leur groupe, par intitulé (rôle affiché et promotions de l'annuaire). */
+    @Query("select m from MembreGroupe m join fetch m.groupe g where m.id.utilisateurId in :utilisateurIds "
+            + "order by lower(g.intitule), g.id")
+    List<MembreGroupe> adhesionsDe(@Param("utilisateurIds") Collection<Long> utilisateurIds);
 }
