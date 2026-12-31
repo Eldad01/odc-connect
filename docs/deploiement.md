@@ -67,6 +67,14 @@ s'il vient d'une adresse de ce sous-réseau, c'est-à-dire de nginx ; un visiteu
 - Vérifier après le lancement : `sudo docker network inspect odc-connect-prod_odc-reseau` doit montrer le sous-réseau
   `172.28.0.0/24`.
 
+### Documentation Swagger coupée en production
+
+`deploiement/compose.prod.yaml` donne `SPRINGDOC_API_DOCS_ENABLED=false` et `SPRINGDOC_SWAGGER_UI_ENABLED=false` à
+l'API : en production, `/api/v3/api-docs` et `/api/swagger-ui.html` répondent 404, pour ne pas publier la liste de
+toutes les routes. Rien ne change en développement : Swagger reste sur `http://localhost:8080/swagger-ui.html`.
+Vérifier après le lancement : `curl -k -o /dev/null -w "%{http_code}" https://<domaine>/api/v3/api-docs` doit
+afficher `404`.
+
 ## 4. Le certificat HTTPS (Let's Encrypt, gratuit)
 
 Le port 80 doit être libre (Nginx pas encore lancé) :

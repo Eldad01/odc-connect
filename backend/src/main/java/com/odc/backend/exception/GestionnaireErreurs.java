@@ -149,11 +149,27 @@ public class GestionnaireErreurs {
         return reponse(HttpStatus.METHOD_NOT_ALLOWED, "Méthode " + e.getMethod() + " non autorisée sur cette adresse.");
     }
 
-    /** 409 : la base refuse l'opération (doublon, élément encore utilisé). */
+    /**
+     * 409 : la base refuse l'opération (doublon, élément encore utilisé). Le
+     * journal ne donne que le nom de la contrainte : le message de PostgreSQL
+     * contient la valeur refusée (adresse e-mail, téléphone…), qui ne doit
+     * jamais être écrite dans les journaux.
+     */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ReponseErreur> conflitBase(DataIntegrityViolationException e) {
-        journal.warn("Contrainte de la base non respectée : {}", e.getMostSpecificCause().getMessage());
+        journal.warn("Contrainte de la base non respectée : {}", contrainte(e));
         return reponse(HttpStatus.CONFLICT, "Opération impossible : elle entre en conflit avec des données existantes.");
+    }
+
+    /** Nom de la contrainte refusée, ou à défaut le type de l'erreur (jamais son message). */
+    static String contrainte(DataIntegrityViolationException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && violation.getConstraintName() != null) {
+                return violation.getConstraintName();
+            }
+        }
+        return e.getMostSpecificCause().getClass().getSimpleName();
     }
 
     /** 500 : erreur imprévue. Le détail va dans les journaux, jamais dans la réponse. */

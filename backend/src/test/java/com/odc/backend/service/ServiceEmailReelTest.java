@@ -101,6 +101,17 @@ class ServiceEmailReelTest {
     }
 
     @Test
+    void lEchecDefinitifNEcritPasLAdresseDuDestinataire(CapturedOutput journaux) {
+        doThrow(new MailSendException("Invalid Addresses: awa@exemple.com")).when(envoyeur)
+                .send(any(MimeMessage.class));
+
+        service.envoyerInvitation(awa, "lien");
+
+        assertThat(journaux.getOut()).contains("Echec definitif").contains("MailSendException")
+                .doesNotContain("awa@exemple.com");
+    }
+
+    @Test
     void signaleClairementLeQuotaGmailDansLesJournaux(CapturedOutput journaux) {
         MailSendException quota = new MailSendException("Echec SMTP",
                 new RuntimeException("550 5.4.5 Daily user sending limit exceeded."));

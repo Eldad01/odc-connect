@@ -52,6 +52,10 @@ services:
       # Seul nginx (réseau odc-reseau ci-dessous) peut fournir l'adresse du visiteur
       # (X-Real-IP) : doit être exactement le sous-réseau de odc-reseau.
       PROXYS_DE_CONFIANCE: 172.28.0.0/24
+      # Pas de documentation Swagger en production : /v3/api-docs et /swagger-ui.html
+      # répondent 404 (elles restent disponibles en développement).
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
     networks:
       - odc-reseau
     volumes:

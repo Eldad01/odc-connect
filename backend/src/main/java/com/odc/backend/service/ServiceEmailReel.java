@@ -150,8 +150,9 @@ public class ServiceEmailReel implements ServiceEmail {
                                 + "gratuit) : l'e-mail « {} » n'est pas parti apres {} essais.", sujet,
                                 NOMBRE_RELANCES + 1);
                     } else {
+                        // Seulement le type de l'erreur : son message peut contenir l'adresse du destinataire.
                         journal.error("Echec definitif de l'e-mail « {} » apres {} essais : {}", sujet,
-                                NOMBRE_RELANCES + 1, e.getMessage());
+                                NOMBRE_RELANCES + 1, e.getClass().getSimpleName());
                     }
                     return;
                 }
