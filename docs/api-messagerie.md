@@ -752,105 +752,13 @@ Pour 1 000 utilisateurs connectés, ce sont les interrogations répétées qui c
 
 ## 5. Partage de position
 
-Sans partage actif, l'utilisateur est en **mode fantôme** : personne ne voit sa position. C'est l'état par défaut. Seule la dernière position est gardée, et elle est effacée à l'arrêt du partage : il n'y a aucun historique.
+Le partage de position et la carte des membres ont changé au lot 12 (niveau de précision, position arrondie, filtres, « Près de vous », réglages) : **voir `docs/api-carte.md`**.
 
-### PUT /positions/moi
-
-Active ou modifie le partage. Corps :
-
-```json
-{
-  "visibilite": "CHOISIS",
-  "destinataires": [9, 14],
-  "duree": "HUIT_HEURES",
-  "confirmeTous": false
-}
-```
-
-| Champ | Valeurs |
-|---|---|
-| `visibilite` | `CONTACTS` : les personnes avec qui on a une conversation privée ; `CHOISIS` : les destinataires listés ; `TOUS` : tout utilisateur connecté |
-| `destinataires` | obligatoire, et seulement, pour `CHOISIS` : des membres actifs autres que soi |
-| `duree` | `UNE_HEURE`, `HUIT_HEURES` ou `ILLIMITEE` |
-| `confirmeTous` | obligatoire à `true` pour `TOUS` (absent = `false`) |
-
-`dateFin` vaut maintenant + la durée, ou `null` pour `ILLIMITEE`.
-
-Réponse **200** :
-
-```json
-{
-  "actif": true, "visibilite": "CHOISIS",
-  "destinataires": [ { "id": 9, "nom": "Sawadogo", "prenom": "Ben" }, { "id": 14, "nom": "Kaboré", "prenom": "Kadi" } ],
-  "dateDebut": "2026-12-24T10:30:00", "dateFin": "2026-12-24T18:30:00",
-  "latitude": null, "longitude": null, "precisionMetres": null, "datePosition": null
-}
-```
-
-Erreurs :
-
-| Code | Cas |
-|---|---|
-| 400 | `visibilite` ou `duree` absente ; `CHOISIS` sans destinataire ; destinataires avec une autre visibilité ; soi-même parmi les destinataires ; `TOUS` sans `confirmeTous: true` |
-| 404 | un destinataire inconnu ou non actif |
-
-Avec `TOUS` sans confirmation, le message est : « Attention : avec TOUS, chaque membre connecté verra votre position. Confirmez en envoyant confirmeTous=true. ». Le frontend peut l'afficher dans une boîte de confirmation, puis renvoyer la requête avec `confirmeTous: true`.
-
-### POST /positions/moi/coordonnees
-
-Met à jour la dernière position. Corps :
-
-```json
-{ "latitude": 12.3714, "longitude": -1.5197, "precisionMetres": 20 }
-```
-
-- `latitude` : de -90 à 90. `longitude` : de -180 à 180. `precisionMetres` : facultatif, 0 ou plus.
-- Réponse : **200**, le partage avec la nouvelle position.
-
-Erreurs :
-
-| Code | Cas |
-|---|---|
-| 400 | coordonnées absentes ou hors limites |
-| 409 | aucun partage actif (mode fantôme ou partage expiré) |
-
-### GET /positions/moi
-
-Réponse : **200**, mon partage au format ci-dessus, ou le mode fantôme :
-
-```json
-{
-  "actif": false, "visibilite": null, "destinataires": [],
-  "dateDebut": null, "dateFin": null,
-  "latitude": null, "longitude": null, "precisionMetres": null, "datePosition": null
-}
-```
-
-### DELETE /positions/moi
-
-- Arrête le partage et efface la position.
-- Réponse : **204**, même s'il n'y avait aucun partage.
-
-### GET /positions
-
-Renvoie les positions que l'utilisateur connecté a le droit de voir, triées par nom puis prénom. Une position n'est renvoyée que si le partage n'a pas expiré, si une position a déjà été envoyée et si le compte du partageur est actif.
-
-- L'ADMIN n'a aucun droit particulier.
-- Sa propre position n'est pas dans la liste.
-
-Réponse **200** (page) :
-
-```json
-{
-  "content": [
-    { "id": 9, "nom": "Sawadogo", "prenom": "Ben", "latitude": 12.3714, "longitude": -1.5197,
-      "precisionMetres": 20, "datePosition": "2026-12-24T10:31:05" }
-  ],
-  "totalElements": 1, "size": 20, "number": 0
-}
-```
-
-Une tâche planifiée supprime les partages expirés toutes les 5 minutes. En attendant, un partage expiré est déjà invisible et traité comme le mode fantôme.
+En bref :
+- le partage est **désactivé par défaut**, y compris pour les comptes existants ; le désactiver efface la position ;
+- le serveur **arrondit** chaque position au niveau choisi (QUARTIER, VILLE, PAYS, CONTINENT) et ne garde jamais la position exacte ;
+- `GET /positions` ne renvoie plus `datePosition` ni `precisionMetres`, mais `niveau`, `zone`, `enLigne` et `depuis` ;
+- `PUT /positions/moi` reste accepté ; `duree` et `confirmeTous` y sont ignorés.
 
 ---
 

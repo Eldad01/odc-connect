@@ -32,9 +32,9 @@ Chaque publication renvoie `peutModifier` et `peutSupprimer`, pour afficher ou c
 **Pièce jointe :** une seule par publication, au choix :
 - une **image** (JPG, PNG ou WebP, 5 Mo au plus) ;
 - un **lien** (https) ;
-- un **sondage** (partie B).
-
-Vidéo et fichier : plus tard.
+- un **sondage** (partie B) ;
+- une **vidéo** (lot 14) : un lien https (YouTube, Vimeo…), avec une durée facultative en minutes (1 à 1 440) ; la vidéo n'est pas envoyée au serveur ;
+- un **fichier** (lot 14) : un PDF de 10 Mo au plus, type vérifié sur le contenu réel du fichier.
 
 ## Une publication
 
@@ -58,6 +58,8 @@ Vidéo et fichier : plus tard.
   "dateCreation": "2026-12-30T10:15:00",
   "dateModification": null,
   "sondage": null,
+  "video": null,
+  "fichier": null,
   "mentions": [ { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" } ],
   "dernierCommentaire": {
     "id": 81, "auteur": { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" },
@@ -69,7 +71,9 @@ Vidéo et fichier : plus tard.
 
 - **`auteur`** : jamais d'adresse e-mail. `roleGroupe` donne le rôle de l'auteur dans le groupe de la publication, ou `null`.
 - **`texte`** : dans le fil, un extrait de 300 caractères au plus ; `texteTronque: true` s'il est coupé (afficher « Lire la suite »). Dans le détail, le texte complet.
-- **`image`, `lien` et `sondage`** : un seul des trois est rempli.
+- **`image`, `lien`, `sondage`, `video` et `fichier`** : un seul des cinq est rempli.
+- **`video`** (lot 14) : `{ "url": "https://www.youtube.com/watch?v=abc", "dureeMinutes": 12 }` ; `dureeMinutes` peut être `null`.
+- **`fichier`** (lot 14) : `{ "url": "/publications/42/fichier", "nomOrigine": "Programme atelier.pdf", "taille": 245760 }` (taille en octets).
 - **`nombreCommentaires`** : compte les commentaires et leurs réponses. Un commentaire gardé « supprimé » ne compte pas, mais ses réponses, si.
 - **`mentions`** : les personnes mentionnées, sans e-mail.
 - **`dernierCommentaire`** (lot 14) : le commentaire le plus récent (principal ou réponse), pour l'afficher sous la publication dans le fil : auteur sans e-mail, `extrait` de 150 caractères au plus (terminé par « … » s'il est coupé), date. Un commentaire gardé « supprimé » n'est jamais choisi. `null` s'il n'y a aucun commentaire. Chargé en deux requêtes pour toute la page.
@@ -164,6 +168,27 @@ export class ImagePublication {
 
 Le navigateur garde la réponse en cache, ce qui évite de retélécharger l'image pendant 24 heures. Lui seul gère l'ETag et le 304 ; le frontend n'a rien à faire.
 
+## Le PDF d'une publication (lot 14)
+
+### GET /publications/{id}/fichier
+
+Renvoie le PDF (`application/pdf`), avec `Content-Disposition: attachment` (nom d'origine du fichier), le même cache que l'image (`private, max-age=86400`) et un `ETag` (**304** si `If-None-Match` est le même). Un PDF remplacé a un nouvel ETag. **404** si la publication est invisible ou n'a pas de fichier.
+
+Comme pour l'image, un simple lien `<a href>` n'envoie pas le jeton : télécharger avec `HttpClient` en `blob`, puis proposer le fichier.
+
+```ts
+telecharger(fichier: { url: string; nomOrigine: string }) {
+  this.http.get(`/api${fichier.url}`, { responseType: 'blob' }).subscribe((contenu) => {
+    const adresse = URL.createObjectURL(contenu);
+    const lien = document.createElement('a');
+    lien.href = adresse;
+    lien.download = fichier.nomOrigine;
+    lien.click();
+    URL.revokeObjectURL(adresse);
+  });
+}
+```
+
 ## Écriture
 
 ### POST /publications
@@ -180,23 +205,27 @@ Le navigateur garde la réponse en cache, ce qui évite de retélécharger l'ima
 }
 ```
 
+Pour une vidéo, à la place du lien : `"videoUrl": "https://www.youtube.com/watch?v=abc", "videoDureeMinutes": 12`.
+
 **En multipart** (`multipart/form-data`), pour joindre une image :
 - partie `publication` : le même JSON, avec le type `application/json` (en Angular : `new Blob([JSON.stringify(publication)], { type: 'application/json' })`) ;
-- partie `image` (facultative) : le fichier JPG, PNG ou WebP.
+- partie `image` (facultative) : le fichier JPG, PNG ou WebP ;
+- partie `fichier` (facultative, lot 14) : le PDF.
 
-Si l'image est refusée, la publication n'est pas créée.
+Si l'image ou le PDF est refusé, la publication n'est pas créée et aucun fichier ne reste sur le disque.
 
 | Code | Cas |
 |---|---|
 | **201** | publication créée |
-| **400** | texte vide ou trop long (5 000), titre trop long (150), lien qui n'est pas en https, plus d'une pièce jointe (image, lien, sondage), image refusée (pas JPG/PNG/WebP, plus de 5 Mo), sondage invalide, mention refusée |
+| **400** | texte vide ou trop long (5 000), titre trop long (150), lien ou vidéo qui n'est pas en https, durée de vidéo sans lien ou hors de 1 à 1 440, plus d'une pièce jointe (image, lien, sondage, vidéo, fichier), image refusée (pas JPG/PNG/WebP, plus de 5 Mo), fichier refusé (« Le fichier joint doit être un PDF. », « Le fichier ne doit pas dépasser 10 Mo. »), sondage invalide, mention refusée |
 | **403** | publication pour toute la communauté ou catégorie réservée, par un participant |
 | **404** | groupe dont je ne suis pas membre, ou catégorie introuvable |
 
 ### PUT /publications/{id} (l'auteur)
 
-- **Corps** : le même que la création, en JSON ou en multipart pour remplacer l'image.
-- **Retirer l'image** : `"retirerImage": true`.
+- **Corps** : le même que la création, en JSON ou en multipart pour remplacer l'image (partie `image`) ou le PDF (partie `fichier`).
+- **Retirer l'image** : `"retirerImage": true` ; **retirer le PDF** : `"retirerFichier": true`. L'ancien fichier est effacé du disque après la validation.
+- **Lien et vidéo** : comme tous les champs du corps, ils sont remplacés ; absents, ils sont retirés.
 - **Sondage** : il ne change plus après la création (le champ `sondage` est ignoré), et on ne peut pas ajouter d'image ni de lien à une publication qui en a un.
 - **Mentions** : `"mentions": [ … ]` remplace la liste ; absentes (`null`), elles ne changent pas.
 - **Groupe** : il ne change pas, `groupeId` est ignoré.
@@ -205,7 +234,7 @@ Si l'image est refusée, la publication n'est pas créée.
 ### DELETE /publications/{id}
 
 **204**. **403** si je n'ai pas le droit (voir les règles communes). Tout ce qui dépend de la publication est supprimé avec elle :
-- les j'aime et les signets, l'image ;
+- les j'aime et les signets, l'image et le PDF (effacés du disque après la validation) ;
 - les commentaires et leurs j'aime ;
 - le sondage, ses options et ses votes ;
 - les mentions.

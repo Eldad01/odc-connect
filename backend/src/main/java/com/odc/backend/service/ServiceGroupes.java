@@ -71,12 +71,14 @@ public class ServiceGroupes {
     private final PublicationDepot publicationDepot;
     private final ParcoursGroupeDepot parcoursGroupeDepot;
     private final ServiceJournalAdmin serviceJournal;
+    private final ServiceMediasGroupes serviceMedias;
 
     public ServiceGroupes(GroupeDepot groupeDepot, MembreGroupeDepot membreDepot, FormationDepot formationDepot,
             UtilisateurDepot utilisateurDepot, ServiceActivite serviceActivite, Clock horloge,
             EvenementDepot evenementDepot, PublicationDepot publicationDepot,
             ParcoursGroupeDepot parcoursGroupeDepot,
-            ServiceJournalAdmin serviceJournal) {
+            ServiceJournalAdmin serviceJournal, ServiceMediasGroupes serviceMedias) {
+        this.serviceMedias = serviceMedias;
         this.serviceJournal = serviceJournal;
         this.groupeDepot = groupeDepot;
         this.membreDepot = membreDepot;
@@ -123,7 +125,8 @@ public class ServiceGroupes {
         List<MembreGroupeReponse> encadrement = membreDepot.encadrement(groupeId, admin).stream()
                 .map(membre -> versReponse(membre, admin))
                 .toList();
-        return GroupeConvertisseur.versDetail(groupe, nombreMembres, nombreEnLigne, monRole, encadrement);
+        return GroupeConvertisseur.versDetail(groupe, nombreMembres, nombreEnLigne, monRole, encadrement,
+                serviceMedias.infos(groupe));
     }
 
     /** Membres d'un groupe, paginés ; filtres facultatifs par rôle et « en ligne ». */
@@ -186,6 +189,8 @@ public class ServiceGroupes {
             throw new ConflitException(
                     "Impossible de supprimer ce groupe : supprimez d'abord son parcours Classroom.");
         }
+        // Bannière et photos effacées du disque après la validation (lot 14)
+        serviceMedias.effacerFichiersApresSuppression(groupe);
         groupeDepot.delete(groupe);
         journal.info("Groupe supprimé : id {}", groupeId);
         serviceJournal.tracer(ActionAdmin.GROUPE_SUPPRIME, TypeCibleJournal.GROUPE, groupeId);
@@ -227,6 +232,8 @@ public class ServiceGroupes {
     @Transactional
     public void retirerMembre(Long groupeId, Long utilisateurId) {
         membreDepot.delete(adhesion(groupeId, utilisateurId));
+        // S'il était l'auteur de la vidéo de présentation, l'auteur devient vide (lot 14)
+        groupeDepot.retirerAuteurVideo(groupeId, utilisateurId);
         journal.info("Membre retiré du groupe {} : utilisateur id {}", groupeId, utilisateurId);
         serviceJournal.tracer(ActionAdmin.MEMBRE_RETIRE, TypeCibleJournal.UTILISATEUR, utilisateurId,
                 Map.of("groupeId", groupeId));

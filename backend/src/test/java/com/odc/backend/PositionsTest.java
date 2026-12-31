@@ -1,7 +1,6 @@
 package com.odc.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.within;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,21 +9,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.jayway.jsonpath.JsonPath;
 import com.odc.backend.depot.ConversationDepot;
 import com.odc.backend.entite.Conversation;
 import com.odc.backend.entite.Role;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.planificateur.TachePartagesPosition;
-import com.odc.backend.service.ServicePositions;
 
 /** Partage de position : /positions/moi, /positions/moi/coordonnees et GET /positions. */
 class PositionsTest extends BaseMessagerieTest {
@@ -42,32 +38,31 @@ class PositionsTest extends BaseMessagerieTest {
                 .andExpect(jsonPath("$.latitude").doesNotExist());
     }
 
+    /** Lot 12 : la durée est encore acceptée mais ignorée ; le partage reste actif jusqu'à l'arrêt. */
     @Test
-    void activeUnPartageLimiteOuIllimite() throws Exception {
+    void laDureeEstIgnoreeEtLePartageResteActif() throws Exception {
         Utilisateur awa = participant("Awa");
 
-        String json = regler(awa, "{\"visibilite\":\"CONTACTS\",\"duree\":\"UNE_HEURE\"}")
+        regler(awa, "{\"visibilite\":\"CONTACTS\",\"duree\":\"UNE_HEURE\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.actif").value(true))
                 .andExpect(jsonPath("$.visibilite").value("CONTACTS"))
-                .andReturn().getResponse().getContentAsString();
-        LocalDateTime fin = LocalDateTime.parse(JsonPath.read(json, "$.dateFin"));
-        assertThat(fin).isCloseTo(LocalDateTime.now().plusHours(1), within(1, ChronoUnit.MINUTES));
-
-        regler(awa, "{\"visibilite\":\"CONTACTS\",\"duree\":\"ILLIMITEE\"}")
+                .andExpect(jsonPath("$.dateFin").doesNotExist());
+        regler(awa, "{\"visibilite\":\"CONTACTS\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dateFin").doesNotExist());
         mockMvc.perform(get("/positions/moi").with(connecte(awa))).andExpect(jsonPath("$.actif").value(true));
     }
 
+    /** Lot 12 : la position étant arrondie, TOUS n'exige plus de confirmation (confirmeTous ignoré). */
     @Test
-    void tousExigeUneConfirmation() throws Exception {
+    void tousNExigePlusDeConfirmation() throws Exception {
         Utilisateur awa = participant("Awa");
 
         regler(awa, "{\"visibilite\":\"TOUS\",\"duree\":\"HUIT_HEURES\"}")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(ServicePositions.AVERTISSEMENT_TOUS));
-        regler(awa, "{\"visibilite\":\"TOUS\",\"duree\":\"HUIT_HEURES\",\"confirmeTous\":true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visibilite").value("TOUS"));
+        regler(awa, "{\"visibilite\":\"TOUS\",\"confirmeTous\":false}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.visibilite").value("TOUS"));
     }
@@ -101,11 +96,13 @@ class PositionsTest extends BaseMessagerieTest {
 
         placer(awa, 12.37, -1.52).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(409));
         regler(awa, "{\"visibilite\":\"CONTACTS\",\"duree\":\"UNE_HEURE\"}");
+        // Lot 12 : arrondie au niveau VILLE (0,1°) ; la précision envoyée n'est pas gardée.
         placer(awa, 12.37, -1.52)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.latitude").value(12.37))
-                .andExpect(jsonPath("$.longitude").value(-1.52))
-                .andExpect(jsonPath("$.precisionMetres").value(15))
+                .andExpect(jsonPath("$.latitude").value(12.4))
+                .andExpect(jsonPath("$.longitude").value(-1.5))
+                .andExpect(jsonPath("$.niveau").value("VILLE"))
+                .andExpect(jsonPath("$.precisionMetres").doesNotExist())
                 .andExpect(jsonPath("$.datePosition").exists());
         placer(awa, 91, 0).andExpect(status().isBadRequest());
         placer(awa, 0, -181).andExpect(status().isBadRequest());
@@ -140,7 +137,11 @@ class PositionsTest extends BaseMessagerieTest {
 
         visibles(ben).andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.content[0].id").value(awa.getId()))
-                .andExpect(jsonPath("$.content[0].latitude").value(12.37))
+                .andExpect(jsonPath("$.content[0].latitude").value(12.4))
+                .andExpect(jsonPath("$.content[0].niveau").value("VILLE"))
+                .andExpect(jsonPath("$.content[0].depuis.unite").value("MINUTES"))
+                .andExpect(jsonPath("$.content[0].datePosition").doesNotExist())
+                .andExpect(jsonPath("$.content[0].precisionMetres").doesNotExist())
                 .andExpect(jsonPath("$.content[1].id").value(rose.getId()));
         visibles(rose).andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(kadi.getId()));

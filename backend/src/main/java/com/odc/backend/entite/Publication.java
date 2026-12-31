@@ -62,6 +62,23 @@ public class Publication {
     @Column(name = "image_emplacement", length = 255)
     private String imageEmplacement;
 
+    /** Vidéo hébergée ailleurs (lien https, V19) ; durée facultative, en minutes. */
+    @Column(name = "video_url", length = 500)
+    private String videoUrl;
+
+    @Column(name = "video_duree_minutes")
+    private Integer videoDureeMinutes;
+
+    /** Fichier PDF joint (V19), 10 Mo au plus, sous un nom aléatoire sur le disque. */
+    @Column(name = "fichier_nom_origine", length = 255)
+    private String fichierNomOrigine;
+
+    @Column(name = "fichier_taille")
+    private Long fichierTaille;
+
+    @Column(name = "fichier_emplacement", length = 255)
+    private String fichierEmplacement;
+
     @Column(name = "date_creation", nullable = false, updatable = false)
     private LocalDateTime dateCreation;
 
@@ -94,6 +111,48 @@ public class Publication {
         this.imageType = null;
         this.imageTaille = null;
         this.imageEmplacement = null;
+    }
+
+    public boolean aUnFichier() {
+        return fichierEmplacement != null;
+    }
+
+    public void attacherFichier(String nomOrigine, long taille, String emplacement) {
+        this.fichierNomOrigine = nomOrigine;
+        this.fichierTaille = taille;
+        this.fichierEmplacement = emplacement;
+    }
+
+    public void retirerFichier() {
+        this.fichierNomOrigine = null;
+        this.fichierTaille = null;
+        this.fichierEmplacement = null;
+    }
+
+    /** Vidéo (lien https) et sa durée en minutes ; null pour l'enlever. */
+    public void definirVideo(String url, Integer dureeMinutes) {
+        this.videoUrl = url;
+        this.videoDureeMinutes = url == null ? null : dureeMinutes;
+    }
+
+    public String getVideoUrl() {
+        return videoUrl;
+    }
+
+    public Integer getVideoDureeMinutes() {
+        return videoDureeMinutes;
+    }
+
+    public String getFichierNomOrigine() {
+        return fichierNomOrigine;
+    }
+
+    public Long getFichierTaille() {
+        return fichierTaille;
+    }
+
+    public String getFichierEmplacement() {
+        return fichierEmplacement;
     }
 
     public Long getId() {

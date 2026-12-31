@@ -99,6 +99,11 @@ public class Utilisateur {
     @Column(name = "lien_invitation_id")
     private Long lienInvitationId;
 
+    /** Niveau de précision de la position partagée (V20), VILLE par défaut ; gardé partage désactivé. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "niveau_position", nullable = false, length = 10)
+    private NiveauPosition niveauPosition = NiveauPosition.VILLE;
+
     protected Utilisateur() {
         // constructeur exigé par JPA
     }
@@ -260,5 +265,13 @@ public class Utilisateur {
 
     public void setLienInvitationId(Long lienInvitationId) {
         this.lienInvitationId = lienInvitationId;
+    }
+
+    public NiveauPosition getNiveauPosition() {
+        return niveauPosition;
+    }
+
+    public void setNiveauPosition(NiveauPosition niveauPosition) {
+        this.niveauPosition = niveauPosition;
     }
 }

@@ -1,6 +1,7 @@
 package com.odc.backend.controleur;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
 
@@ -9,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -102,13 +104,17 @@ public class ControleurPublications {
         return cree(servicePublications.creer(utilisateurConnecte.actif(principal), requete, null));
     }
 
-    /** Publication avec image : partie « publication » (JSON) et partie « image » facultative. */
+    /**
+     * Publication avec fichier : partie « publication » (JSON), partie « image »
+     * facultative et (lot 14) partie « fichier » (PDF) facultative.
+     */
     @PreAuthorize("isAuthenticated()")
     @PostMapping(value = "/publications", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<PublicationReponse> creerAvecImage(Principal principal,
             @Valid @RequestPart("publication") PublicationRequete requete,
-            @RequestPart(value = "image", required = false) MultipartFile image) {
-        return cree(servicePublications.creer(utilisateurConnecte.actif(principal), requete, image));
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart(value = "fichier", required = false) MultipartFile fichier) {
+        return cree(servicePublications.creer(utilisateurConnecte.actif(principal), requete, image, fichier));
     }
 
     @PreAuthorize("isAuthenticated()")
@@ -122,8 +128,9 @@ public class ControleurPublications {
     @PutMapping(value = "/publications/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public PublicationReponse modifierAvecImage(Principal principal, @PathVariable Long id,
             @Valid @RequestPart("publication") PublicationRequete requete,
-            @RequestPart(value = "image", required = false) MultipartFile image) {
-        return servicePublications.modifier(utilisateurConnecte.actif(principal), id, requete, image);
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart(value = "fichier", required = false) MultipartFile fichier) {
+        return servicePublications.modifier(utilisateurConnecte.actif(principal), id, requete, image, fichier);
     }
 
     @PreAuthorize("isAuthenticated()")
@@ -153,6 +160,31 @@ public class ControleurPublications {
                 .cacheControl(cache)
                 .eTag(image.etag())
                 .body(image.fichier());
+    }
+
+    /**
+     * PDF joint à une publication (lot 14), à télécharger avec le jeton. Même cache
+     * que l'image : 24 h en cache privé, ETag fixe tant que le fichier ne change pas.
+     */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/publications/{id}/fichier")
+    public ResponseEntity<Resource> fichier(Principal principal, @PathVariable Long id,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String siDifferent) {
+        ServicePublications.FichierTelecharge fichier = servicePublications.fichier(
+                utilisateurConnecte.actif(principal), id);
+        CacheControl cache = CacheControl.maxAge(Duration.ofDays(1)).cachePrivate();
+        if (Etags.correspond(siDifferent, fichier.etag())) {
+            return ResponseEntity.status(304).eTag(fichier.etag()).cacheControl(cache).build();
+        }
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(fichier.nomOrigine(), StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(fichier.taille())
+                .cacheControl(cache)
+                .eTag(fichier.etag())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(fichier.fichier());
     }
 
     @PreAuthorize("isAuthenticated()")

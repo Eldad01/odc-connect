@@ -239,7 +239,7 @@ class CommentairesSondagesMentionsTest extends BaseMessagerieTest {
         publier(administrateur, null, sondage("\"A\",\"B\"", 7) + ",\"lien\":\"https://exemple.com\"")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message")
-                        .value("Une publication a une seule pièce jointe : une image, un lien ou un sondage."));
+                        .value("Une publication a une seule pièce jointe : une image, un lien, un sondage, une vidéo ou un fichier."));
         Long id = id(publier(administrateur, null, sondage("\"Angular\",\"Spring\",\"Docker\"", 7))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sondage.question").value("Quel atelier ?"))

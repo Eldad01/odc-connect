@@ -234,7 +234,7 @@ class PublicationsTest extends BaseMessagerieTest {
                 .andExpect(jsonPath("$.message").value("Le lien doit être une adresse https valide."));
         publierAvecImage(administrateur, json(entraide, null, "Image et lien", "https://exemple.com"), PNG)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Une publication a une seule pièce jointe : une image, un lien ou un sondage."));
+                .andExpect(jsonPath("$.message").value("Une publication a une seule pièce jointe : une image, un lien, un sondage, une vidéo ou un fichier."));
         publierAvecImage(administrateur, json(entraide, null, "Pas une image", null),
                 "%PDF-1.7".getBytes(StandardCharsets.US_ASCII))
                 .andExpect(status().isBadRequest())

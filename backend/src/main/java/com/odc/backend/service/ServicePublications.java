@@ -38,6 +38,8 @@ import com.odc.backend.dto.CategoriePublicationReponse;
 import com.odc.backend.dto.CompteursPublicationsReponse;
 import com.odc.backend.dto.ContributionsReponse;
 import com.odc.backend.dto.DernierCommentaireReponse;
+import com.odc.backend.dto.FichierPublicationReponse;
+import com.odc.backend.dto.VideoReponse;
 import com.odc.backend.dto.GroupeCourtReponse;
 import com.odc.backend.dto.ImagePublicationReponse;
 import com.odc.backend.dto.PersonneReponse;
@@ -101,9 +103,14 @@ public class ServicePublications {
     private final ServiceMentions serviceMentions;
     private final ServiceSondages serviceSondages;
     private final ServiceJournalAdmin serviceJournal;
+    private final StockagePdfPublications stockagePdf;
 
     /** Image à envoyer : le fichier, son type, sa taille et son ETag (change à chaque nouvelle image). */
     public record ImageTelechargee(Resource fichier, TypeImage type, long taille, String etag) {
+    }
+
+    /** PDF d'une publication à télécharger, avec son nom d'origine et son ETag. */
+    public record FichierTelecharge(Resource fichier, String nomOrigine, long taille, String etag) {
     }
 
     public ServicePublications(PublicationDepot publicationDepot, CategoriePublicationDepot categorieDepot,
@@ -111,7 +118,8 @@ public class ServicePublications {
             GroupeDepot groupeDepot, MembreGroupeDepot membreGroupeDepot, ServiceAnnuaire serviceAnnuaire,
             StockageImagesPublications stockageImages, ApplicationEventPublisher evenements, Clock horloge,
             CommentaireDepot commentaireDepot, ServiceMentions serviceMentions, ServiceSondages serviceSondages,
-            ServiceJournalAdmin serviceJournal) {
+            ServiceJournalAdmin serviceJournal, StockagePdfPublications stockagePdf) {
+        this.stockagePdf = stockagePdf;
         this.serviceJournal = serviceJournal;
         this.publicationDepot = publicationDepot;
         this.categorieDepot = categorieDepot;
@@ -192,6 +200,18 @@ public class ServicePublications {
                 publication.getImageType(), publication.getImageTaille(), etagImage(publication));
     }
 
+    /** PDF d'une publication visible ; 404 si la publication est invisible ou sans fichier. */
+    @Transactional(readOnly = true)
+    public FichierTelecharge fichier(Utilisateur moi, Long id) {
+        Publication publication = visible(moi, id);
+        if (!publication.aUnFichier()) {
+            throw new RessourceIntrouvableException("Cette publication n'a pas de fichier.");
+        }
+        return new FichierTelecharge(stockagePdf.charger(publication.getFichierEmplacement()),
+                publication.getFichierNomOrigine(), publication.getFichierTaille(),
+                sansExtension(publication.getFichierEmplacement()));
+    }
+
     /** « Sondage de la semaine » : la publication visible la plus récente dont le sondage est ouvert. */
     @Transactional(readOnly = true)
     public Optional<PublicationReponse> sondageEnCours(Utilisateur moi, Long groupeId) {
@@ -204,12 +224,21 @@ public class ServicePublications {
 
     @Transactional
     public PublicationReponse creer(Utilisateur moi, PublicationRequete requete, MultipartFile image) {
+        return creer(moi, requete, image, null);
+    }
+
+    /** Création avec, en plus, un fichier PDF facultatif (lot 14). */
+    @Transactional
+    public PublicationReponse creer(Utilisateur moi, PublicationRequete requete, MultipartFile image,
+            MultipartFile fichier) {
         Groupe groupe = groupePourPublier(moi, requete.groupeId());
         Publication publication = new Publication(moi, groupe, maintenant());
         appliquer(moi, publication, requete);
         boolean avecImage = image != null && !image.isEmpty();
+        boolean avecFichier = fichier != null && !fichier.isEmpty();
         int piecesJointes = (avecImage ? 1 : 0) + (publication.getLien() != null ? 1 : 0)
-                + (requete.sondage() != null ? 1 : 0);
+                + (requete.sondage() != null ? 1 : 0) + (publication.getVideoUrl() != null ? 1 : 0)
+                + (avecFichier ? 1 : 0);
         if (piecesJointes > 1) {
             throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
         }
@@ -217,6 +246,9 @@ public class ServicePublications {
         Set<Long> mentions = serviceMentions.valider(moi, publication, requete.mentions());
         if (avecImage) {
             attacher(publication, image);
+        }
+        if (avecFichier) {
+            attacherFichier(publication, fichier);
         }
         publicationDepot.save(publication);
         if (options != null) {
@@ -235,6 +267,16 @@ public class ServicePublications {
      */
     @Transactional
     public PublicationReponse modifier(Utilisateur moi, Long id, PublicationRequete requete, MultipartFile image) {
+        return modifier(moi, id, requete, image, null);
+    }
+
+    /**
+     * Modification avec, en plus (lot 14), la vidéo (remplacée comme le lien) et le
+     * fichier PDF : un nouveau fichier remplace l'ancien, retirerFichier l'enlève.
+     */
+    @Transactional
+    public PublicationReponse modifier(Utilisateur moi, Long id, PublicationRequete requete, MultipartFile image,
+            MultipartFile fichier) {
         Publication publication = visible(moi, id);
         if (!publication.getAuteur().getId().equals(moi.getId())) {
             throw new AccesRefuseException("Seul l'auteur peut modifier cette publication.");
@@ -245,9 +287,16 @@ public class ServicePublications {
         if (nouvelleImage || Boolean.TRUE.equals(requete.retirerImage())) {
             publication.retirerImage();
         }
+        String ancienFichier = publication.getFichierEmplacement();
+        boolean nouveauFichier = fichier != null && !fichier.isEmpty();
+        if (nouveauFichier || Boolean.TRUE.equals(requete.retirerFichier())) {
+            publication.retirerFichier();
+        }
         boolean sondage = serviceSondages.existe(id);
-        if ((publication.getLien() != null && (nouvelleImage || publication.aUneImage()))
-                || (sondage && (publication.getLien() != null || nouvelleImage || publication.aUneImage()))) {
+        int piecesJointes = (publication.getLien() != null ? 1 : 0) + (nouvelleImage || publication.aUneImage() ? 1 : 0)
+                + (sondage ? 1 : 0) + (publication.getVideoUrl() != null ? 1 : 0)
+                + (nouveauFichier || publication.aUnFichier() ? 1 : 0);
+        if (piecesJointes > 1) {
             throw new RequeteInvalideException(MESSAGE_UNE_PIECE_JOINTE);
         }
         if (requete.mentions() != null) {
@@ -257,8 +306,14 @@ public class ServicePublications {
         if (nouvelleImage) {
             attacher(publication, image);
         }
+        if (nouveauFichier) {
+            attacherFichier(publication, fichier);
+        }
         if (ancienneImage != null && !ancienneImage.equals(publication.getImageEmplacement())) {
             stockageImages.supprimerApresCommit(ancienneImage);
+        }
+        if (ancienFichier != null && !ancienFichier.equals(publication.getFichierEmplacement())) {
+            stockagePdf.supprimerApresCommit(ancienFichier);
         }
         publication.setDateModification(maintenant());
         journal.info("Publication modifiée : id {}", id);
@@ -276,9 +331,11 @@ public class ServicePublications {
             throw new AccesRefuseException("Vous ne pouvez pas supprimer cette publication.");
         }
         String image = publication.getImageEmplacement();
+        String fichier = publication.getFichierEmplacement();
         Long auteurId = publication.getAuteur().getId();
         publicationDepot.supprimerAvecDependances(id);
         stockageImages.supprimerApresCommit(image);
+        stockagePdf.supprimerApresCommit(fichier);
         journal.info("Publication supprimée : id {} (par l'utilisateur id {})", id, moi.getId());
         if (!auteurId.equals(moi.getId())) { // seulement le contenu d'un autre (rien si ce n'est pas un admin)
             serviceJournal.tracer(ActionAdmin.PUBLICATION_SUPPRIMEE, TypeCibleJournal.PUBLICATION, id);
@@ -316,7 +373,7 @@ public class ServicePublications {
     // ---------------------------------------------------------------- règles
 
     private static final String MESSAGE_UNE_PIECE_JOINTE =
-            "Une publication a une seule pièce jointe : une image, un lien ou un sondage.";
+            "Une publication a une seule pièce jointe : une image, un lien, un sondage, une vidéo ou un fichier.";
 
     /**
      * Groupe où publier : sans groupe, administrateur seulement (403) ; un groupe
@@ -348,10 +405,23 @@ public class ServicePublications {
         if (lien != null && !estUnLienHttps(lien)) {
             throw new RequeteInvalideException("Le lien doit être une adresse https valide.");
         }
+        String video = texte(requete.videoUrl());
+        if (video != null && !estUnLienHttps(video)) {
+            throw new RequeteInvalideException("Le lien de la vidéo doit être une adresse https valide.");
+        }
+        if (video == null && requete.videoDureeMinutes() != null) {
+            throw new RequeteInvalideException("La durée de la vidéo demande un lien de vidéo.");
+        }
         publication.setCategorie(categorie);
         publication.setTitre(texte(requete.titre()));
         publication.setTexte(requete.texte().trim());
         publication.setLien(lien);
+        publication.definirVideo(video, requete.videoDureeMinutes());
+    }
+
+    private void attacherFichier(Publication publication, MultipartFile fichier) {
+        StockagePdfPublications.PdfStocke stocke = stockagePdf.stocker(fichier);
+        publication.attacherFichier(stocke.nomOrigine(), stocke.taille(), stocke.emplacement());
     }
 
     private void attacher(Publication publication, MultipartFile image) {
@@ -441,7 +511,13 @@ public class ServicePublications {
                     peutSupprimer(moi, publication, monRole), publication.getDateCreation(),
                     publication.getDateModification(), sondages.get(publication.getId()),
                     mentions.getOrDefault(publication.getId(), List.of()),
-                    derniersCommentaires.get(publication.getId()));
+                    derniersCommentaires.get(publication.getId()),
+                    publication.getVideoUrl() == null ? null
+                            : new VideoReponse(publication.getVideoUrl(), publication.getVideoDureeMinutes()),
+                    publication.aUnFichier()
+                            ? new FichierPublicationReponse("/publications/" + publication.getId() + "/fichier",
+                                    publication.getFichierNomOrigine(), publication.getFichierTaille())
+                            : null);
         }).toList();
     }
 
@@ -465,7 +541,11 @@ public class ServicePublications {
 
     /** ETag de l'image : son nom aléatoire sur le disque, qui change à chaque nouvelle image. */
     static String etagImage(Publication publication) {
-        String emplacement = publication.getImageEmplacement();
+        return sansExtension(publication.getImageEmplacement());
+    }
+
+    /** ETag d'un fichier : son nom aléatoire sur le disque, sans extension (il change à chaque nouveau fichier). */
+    static String sansExtension(String emplacement) {
         int point = emplacement.lastIndexOf('.');
         return point > 0 ? emplacement.substring(0, point) : emplacement;
     }
