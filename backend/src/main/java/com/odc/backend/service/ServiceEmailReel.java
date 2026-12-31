@@ -34,6 +34,7 @@ import jakarta.mail.internet.MimeMessage;
  * 3.6).
  */
 @Service
+@EnvoiDirect
 @ConditionalOnExpression("!'${spring.mail.username:}'.isBlank()")
 public class ServiceEmailReel implements ServiceEmail {
 

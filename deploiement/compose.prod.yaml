@@ -45,6 +45,9 @@ services:
       OFFRES_DOSSIER: /donnees/offres
       PUBLICATIONS_DOSSIER: /donnees/publications
       CLASSROOM_DOSSIER: /donnees/classroom
+      # Production : l'API refuse de démarrer sans Gmail (MAIL_USERNAME, MAIL_PASSWORD
+      # dans .env.prod) ou si EMAIL_AFFICHER_LIENS est vrai (docs/emails.md).
+      APP_PRODUCTION: "true"
       # Seul nginx (réseau odc-reseau ci-dessous) peut fournir l'adresse du visiteur
       # (X-Real-IP) : doit être exactement le sous-réseau de odc-reseau.
       PROXYS_DE_CONFIANCE: 172.28.0.0/24

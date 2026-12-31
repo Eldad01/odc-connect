@@ -24,6 +24,19 @@ La recette et la production s'installent de la même façon, sur deux serveurs d
 Remplacer chaque valeur : mot de passe de la base (long et unique), adresse du site (`https://` + le domaine),
 adresse Gmail et son mot de passe d'application. En recette, mettre les deux lignes `SPRINGDOC_..._ENABLED` à `true`.
 
+### E-mails : l'API refuse de démarrer si Gmail manque
+
+`deploiement/compose.prod.yaml` donne `APP_PRODUCTION=true` à l'API (rien à mettre dans `.env.prod`). En production,
+l'API **refuse de démarrer**, avec un message clair dans `sudo docker compose -f deploiement/compose.prod.yaml logs backend` :
+
+- si `MAIL_USERNAME` ou `MAIL_PASSWORD` est vide dans `.env.prod` : sans e-mail, personne ne pourrait activer son
+  compte ni réinitialiser son mot de passe ;
+- si `EMAIL_AFFICHER_LIENS` vaut `true` : les liens d'activation et de réinitialisation, avec leur jeton, seraient
+  écrits dans les journaux. Cette variable ne sert qu'en développement ; ne jamais la mettre dans `.env.prod`.
+
+Corriger `.env.prod`, puis relancer avec `sudo docker compose -f deploiement/compose.prod.yaml up -d`.
+Détails : `docs/emails.md`.
+
 ### Premier administrateur
 
 Au premier démarrage, s'il n'existe encore aucun administrateur, l'API en crée un à partir de
