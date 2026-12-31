@@ -42,10 +42,12 @@ services:
       ATTESTATIONS_DOSSIER: /donnees/attestations
       OFFRES_DOSSIER: /donnees/offres
       PUBLICATIONS_DOSSIER: /donnees/publications
+      CLASSROOM_DOSSIER: /donnees/classroom
     volumes:
       - ../backend/donnees/attestations:/donnees/attestations
       - ../backend/donnees/offres:/donnees/offres
       - ../backend/donnees/publications:/donnees/publications
+      - ../backend/donnees/classroom:/donnees/classroom
     depends_on:
       db:
         condition: service_healthy

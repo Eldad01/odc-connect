@@ -31,6 +31,7 @@ import com.odc.backend.depot.EvenementDepot;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.depot.MembreGroupeDepot;
+import com.odc.backend.depot.ParcoursGroupeDepot;
 import com.odc.backend.depot.PublicationDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.GroupeDetailReponse;
@@ -66,6 +67,8 @@ class ServiceGroupesTest {
     private EvenementDepot evenementDepot;
     @Mock
     private PublicationDepot publicationDepot;
+    @Mock
+    private ParcoursGroupeDepot parcoursGroupeDepot;
 
     private ServiceGroupes service;
     private Formation web;
@@ -76,7 +79,7 @@ class ServiceGroupesTest {
         Clock horloge = Clock.fixed(MAINTENANT, ZoneOffset.UTC);
         service = new ServiceGroupes(groupeDepot, membreDepot, formationDepot, utilisateurDepot,
                 new ServiceActivite(utilisateurDepot, horloge), horloge, evenementDepot,
-                publicationDepot);
+                publicationDepot, parcoursGroupeDepot);
         web = new Formation("Développement web");
         ReflectionTestUtils.setField(web, "id", 3L);
         fullStack = new Groupe(web, "Full Stack 2026", null, LocalDateTime.of(2026, 1, 5, 9, 0));

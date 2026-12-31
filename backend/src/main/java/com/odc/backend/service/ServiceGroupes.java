@@ -19,6 +19,7 @@ import com.odc.backend.depot.EvenementDepot;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.depot.MembreGroupeDepot;
+import com.odc.backend.depot.ParcoursGroupeDepot;
 import com.odc.backend.depot.PublicationDepot;
 import com.odc.backend.depot.MembreGroupeDepot.CompteursGroupe;
 import com.odc.backend.depot.UtilisateurDepot;
@@ -66,10 +67,12 @@ public class ServiceGroupes {
     private final Clock horloge;
     private final EvenementDepot evenementDepot;
     private final PublicationDepot publicationDepot;
+    private final ParcoursGroupeDepot parcoursGroupeDepot;
 
     public ServiceGroupes(GroupeDepot groupeDepot, MembreGroupeDepot membreDepot, FormationDepot formationDepot,
             UtilisateurDepot utilisateurDepot, ServiceActivite serviceActivite, Clock horloge,
-            EvenementDepot evenementDepot, PublicationDepot publicationDepot) {
+            EvenementDepot evenementDepot, PublicationDepot publicationDepot,
+            ParcoursGroupeDepot parcoursGroupeDepot) {
         this.groupeDepot = groupeDepot;
         this.membreDepot = membreDepot;
         this.formationDepot = formationDepot;
@@ -78,6 +81,7 @@ public class ServiceGroupes {
         this.horloge = horloge;
         this.evenementDepot = evenementDepot;
         this.publicationDepot = publicationDepot;
+        this.parcoursGroupeDepot = parcoursGroupeDepot;
     }
 
     // ---------------------------------------------------------------- lecture
@@ -170,6 +174,10 @@ public class ServiceGroupes {
         }
         if (publicationDepot.existsByGroupeId(groupeId)) {
             throw new ConflitException("Impossible de supprimer ce groupe : des publications y sont rattachées.");
+        }
+        if (parcoursGroupeDepot.existsById(groupeId)) {
+            throw new ConflitException(
+                    "Impossible de supprimer ce groupe : supprimez d'abord son parcours Classroom.");
         }
         groupeDepot.delete(groupe);
         journal.info("Groupe supprimé : id {}", groupeId);
