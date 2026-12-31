@@ -2,6 +2,7 @@ package com.odc.backend.service;
 
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,9 +23,13 @@ public class ServiceEtatMessagerie {
     private final VersionsMessagerie versions;
     private final ConversationDepot conversationDepot;
     private final NotificationDepot notificationDepot;
+    /** app.messagerie.groupes-actives : faux = les groupes ne comptent pas dans les non-lus (lot 13). */
+    private final boolean groupesActives;
 
     public ServiceEtatMessagerie(VersionsMessagerie versions, ConversationDepot conversationDepot,
-            NotificationDepot notificationDepot) {
+            NotificationDepot notificationDepot,
+            @Value("${app.messagerie.groupes-actives:false}") boolean groupesActives) {
+        this.groupesActives = groupesActives;
         this.versions = versions;
         this.conversationDepot = conversationDepot;
         this.notificationDepot = notificationDepot;
@@ -46,7 +51,7 @@ public class ServiceEtatMessagerie {
     @Transactional(readOnly = true)
     public EtatMessagerieReponse etat(Utilisateur moi) {
         String version = versions.etagEtat(moi.getId(), versions.profil(moi.getId()));
-        return new EtatMessagerieReponse(version, conversationDepot.nombreNonLus(moi.getId()),
+        return new EtatMessagerieReponse(version, conversationDepot.nombreNonLus(moi.getId(), groupesActives),
                 notificationDepot.countByParticipantIdAndLueFalse(moi.getId()));
     }
 

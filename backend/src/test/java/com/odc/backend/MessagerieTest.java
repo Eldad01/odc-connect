@@ -30,6 +30,7 @@ import com.odc.backend.entite.StatutDemande;
 import com.odc.backend.entite.Utilisateur;
 
 /** Conversations, messages, lecture, confirmations de lecture et modération (/messagerie). */
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class MessagerieTest extends BaseMessagerieTest {
 
     private static final String DEMANDE = "Envoyez d'abord une demande de contact.";

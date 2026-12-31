@@ -47,6 +47,7 @@ import com.odc.backend.service.ServiceJournalAdmin;
  * réservée à l'ADMIN laisse exactement une trace ; une action refusée, ou faite
  * par quelqu'un qui n'est pas administrateur, n'en laisse aucune.
  */
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class JournalAdminTest extends BaseMessagerieTest {
 
     @Autowired

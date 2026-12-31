@@ -301,3 +301,15 @@ Partie 1 à partir de l'étape 4.
   dans la base `odc_charge`.
 - Le jeton d'accès dure 15 minutes : chaque utilisateur virtuel le renouvelle avec le cookie,
   comme le frontend, 2 minutes avant son expiration.
+- **Lot 13 : conversations de groupe désactivées.** La pile ne donne pas `MESSAGERIE_GROUPES_ACTIVES` :
+  l'API garde la valeur par défaut (groupes désactivés), comme en production. `remplir.sql` crée
+  toujours les 200 groupes et une partie des messages dans ces groupes : ils restent en base, mais
+  la messagerie ne les montre plus. Les scénarios `messagerie.js`, `mixte.js`, `messagerie-pire-cas.js`
+  et `rupture.js` marchent sans changement : ils choisissent la conversation à ouvrir dans
+  `GET /messagerie/conversations`, qui ne contient plus que des conversations privées (un utilisateur
+  sans conversation privée ne fait rien dans la messagerie). **Les résultats de la messagerie ne sont
+  donc pas tout à fait comparables à ceux d'avant le lot 13** : moins de conversations par
+  utilisateur, plus de messages de groupe à lire, donc une charge un peu plus faible. Le noter dans
+  `RESULTATS.md` à côté de chaque mesure faite après le lot 13. Les e-mails « nouvelle offre » et
+  « rappel d'offre » sont aussi désactivés par défaut (sans effet sur les mesures : aucun e-mail
+  n'est envoyé pendant le test).

@@ -252,16 +252,6 @@ public class ServicePositions {
         return new MaZoneReponse(zone, nombre, partage != null);
     }
 
-    /** Tâche planifiée : supprime les partages expirés (d'avant le lot 12) ; renvoie leur nombre. */
-    @Transactional
-    public int supprimerPartagesExpires() {
-        int nombre = partageDepot.supprimerExpires(LocalDateTime.now(horloge));
-        if (nombre > 0) {
-            versionCarte.modifiee();
-        }
-        return nombre;
-    }
-
     // ---------------------------------------------------------------- règles
 
     /**

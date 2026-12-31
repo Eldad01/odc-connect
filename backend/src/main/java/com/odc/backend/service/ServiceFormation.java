@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.convertisseur.FormationConvertisseur;
-import com.odc.backend.depot.ConversationDepot;
 import com.odc.backend.depot.FormationDepot;
 import com.odc.backend.depot.GroupeDepot;
 import com.odc.backend.dto.FormationReponse;
@@ -26,16 +25,16 @@ public class ServiceFormation {
     private static final Logger journal = LoggerFactory.getLogger(ServiceFormation.class);
 
     private final FormationDepot formationDepot;
-    private final ConversationDepot conversationDepot;
+    private final ServiceConversations serviceConversations;
     private final GroupeDepot groupeDepot;
     private final ServiceJournalAdmin serviceJournal;
 
-    public ServiceFormation(FormationDepot formationDepot, ConversationDepot conversationDepot,
+    public ServiceFormation(FormationDepot formationDepot, ServiceConversations serviceConversations,
             GroupeDepot groupeDepot,
             ServiceJournalAdmin serviceJournal) {
         this.serviceJournal = serviceJournal;
         this.formationDepot = formationDepot;
-        this.conversationDepot = conversationDepot;
+        this.serviceConversations = serviceConversations;
         this.groupeDepot = groupeDepot;
     }
 
@@ -53,8 +52,8 @@ public class ServiceFormation {
             throw new ConflitException("La formation « " + intitule + " » existe déjà.");
         }
         Formation formation = formationDepot.save(new Formation(intitule));
-        // Le groupe de messagerie de la formation est créé une seule fois, ici.
-        conversationDepot.creerGroupe(formation.getId());
+        // Le groupe de messagerie de la formation est créé une seule fois, ici (si les groupes sont activés).
+        serviceConversations.creerGroupe(formation.getId());
         journal.info("Formation créée : {} (id {})", intitule, formation.getId());
         serviceJournal.tracer(ActionAdmin.FORMATION_CREEE, TypeCibleJournal.FORMATION, formation.getId());
         return FormationConvertisseur.versReponse(formation);

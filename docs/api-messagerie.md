@@ -2,6 +2,13 @@
 
 Ce document décrit les endpoints ajoutés avec la migration V5 : notifications, annuaire, demandes de contact, conversations et messages, partage de position, signalements. Il sert de référence au frontend Angular.
 
+> **Lot 13 : conversations de groupe désactivées en v1.** Le prototype ne prévoit que des messages privés (1 à 1).
+> Tant que le réglage `app.messagerie.groupes-actives` est faux (valeur par défaut, en développement comme en
+> production), tout ce qui est marqué « groupe » ci-dessous est inactif : aucun groupe n'est créé, les groupes déjà en
+> base n'apparaissent ni dans la liste, ni dans les non-lus, ni dans l'état, ni dans « tout lire », et leurs routes
+> (messages, lecture, épinglage) répondent **404**. L'épinglage répond toujours **404**. Aucune donnée n'est supprimée ;
+> mettre le réglage à vrai (`MESSAGERIE_GROUPES_ACTIVES=true`) rend l'ancien comportement. Voir `docs/hors-prototype.md`.
+
 ## Règles communes
 
 **Connexion.** Chaque appel envoie l'en-tête `Authorization: Bearer <jetonAcces>`.
@@ -15,7 +22,7 @@ Ce document décrit les endpoints ajoutés avec la migration V5 : notifications,
 | `/notifications/**`, `/membres/**`, `/messagerie/**`, `/positions/**` | tout utilisateur connecté (ADMIN et PARTICIPANT) |
 | `/moi/profil` | tout utilisateur connecté (les autres adresses `/moi/**` restent réservées aux participants) |
 | `/messagerie/demandes/**` | PARTICIPANT seulement |
-| `PATCH /messagerie/messages/{id}/epingle`, `DELETE /messagerie/messages/{id}` | ADMIN seulement |
+| `PATCH /messagerie/messages/{id}/epingle` (désactivé en v1 : 404), `DELETE /messagerie/messages/{id}` | ADMIN seulement |
 | `POST /signalements` | tout utilisateur connecté |
 | `GET /signalements`, `PATCH /signalements/{id}` | ADMIN seulement |
 
@@ -69,7 +76,8 @@ Les messages d'une conversation ne sont pas paginés de cette façon : ils sont 
 
 Les notifications d'offres, de la messagerie et de la communauté (commentaires, mentions, événements, publications,
 signalements) sont réunies ici, avec leur état lu ou non lu. L'ancien `GET /moi/notifications` ne change pas : il
-renvoie toujours seulement les notifications d'offres.
+renvoie toujours seulement les notifications d'offres. **Remplacée par `/notifications`** (lot 13) : gardée pour ne
+rien casser, le frontend utilise `GET /notifications`.
 
 ### Les types et le texte à afficher
 
@@ -165,7 +173,8 @@ Rôle : tout utilisateur connecté. Seuls les champs envoyés changent ; répons
 { "publicationsGroupes": true, "mentions": false }
 ```
 
-Ce sont les mêmes réglages que `GET` et `PATCH /moi/parametres-notification` (`offres` = `notificationsActives`,
+Ce sont les mêmes réglages que `GET` et `PATCH /moi/parametres-notification` (**remplacées par
+`/notifications/preferences`**, lot 13 : gardées pour ne rien casser) (`offres` = `notificationsActives`,
 `rappelsOffres` = `rappelsActifs`) et `/messagerie/parametres` (`confirmationLecture`), qui ne changent pas.
 
 ### GET /notifications
@@ -472,7 +481,7 @@ Erreurs :
 
 Sinon, la réponse est **403** « Envoyez d'abord une demande de contact. ». Cette règle est vérifiée à l'ouverture de la conversation **et** à chaque envoi.
 
-**Groupes.**
+**Groupes** (désactivés en v1, voir l'encadré en haut de ce document).
 - Chaque formation a un groupe.
 - Ses membres sont les participants actifs qui ont au moins une période VALIDE dans cette formation, plus tous les administrateurs.
 - Le groupe est créé une seule fois : au démarrage de l'API pour les formations existantes, et à la création d'une formation.
@@ -672,7 +681,7 @@ Réponse **200** : le nombre de conversations dont la lecture a avancé (0 si to
 
 ### GET /messagerie/conversations/{id}/epingles
 
-Rôle : tout membre de la conversation.
+Rôle : tout membre de la conversation. **Désactivé en v1** : répond toujours 404 tant que les groupes sont désactivés.
 
 - Renvoie les messages épinglés et non supprimés, du plus ancien au plus récent.
 - Réponse : **200**, un tableau de messages.

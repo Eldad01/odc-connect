@@ -150,13 +150,14 @@ public class ServiceMessages {
     }
 
     /**
-     * « Tout marquer comme lu » (lot 14) : toutes ses conversations (privées et
-     * groupes) sont lues jusqu'au dernier message, et ses notifications de
+     * « Tout marquer comme lu » (lot 14) : toutes ses conversations (privées, et
+     * groupes s'ils sont activés) sont lues jusqu'au dernier message, et ses notifications de
      * messagerie sont marquées lues. Renvoie le nombre de conversations concernées.
      */
     @Transactional
     public long toutLire(Utilisateur moi) {
-        int conversations = lectureDepot.toutLire(moi.getId(), LocalDateTime.now(horloge));
+        int conversations = lectureDepot.toutLire(moi.getId(), serviceConversations.groupesActives(),
+                LocalDateTime.now(horloge));
         notificationDepot.marquerConversationsLues(moi.getId());
         // Ses non-lus et les confirmations de lecture des autres changent dans ses conversations.
         versions.conversationsModifiees(versions.profil(moi.getId()).conversations());
@@ -164,9 +165,12 @@ public class ServiceMessages {
         return conversations;
     }
 
-    /** Messages épinglés d'une conversation (membres seulement). */
+    /** Messages épinglés d'une conversation (membres seulement) ; 404 si les groupes sont désactivés. */
     @Transactional(readOnly = true)
     public List<MessageConversationReponse> epingles(Utilisateur moi, Long conversationId) {
+        if (!serviceConversations.groupesActives()) {
+            throw new RessourceIntrouvableException("Conversation introuvable.");
+        }
         Conversation conversation = serviceConversations.accessible(moi, conversationId);
         return messageDepot.findByConversationIdAndEpingleTrueAndSupprimeLeIsNullOrderByIdAsc(conversationId)
                 .stream().map(convertisseur(moi, conversation)).toList();
@@ -175,6 +179,10 @@ public class ServiceMessages {
     /** ADMIN : épingle ou détache un message de groupe ; 400 pour un message privé, 409 s'il est supprimé. */
     @Transactional
     public MessageConversationReponse epingler(Utilisateur admin, Long messageId, boolean epingle) {
+        if (!serviceConversations.groupesActives()) {
+            // Épingler ne concerne que les groupes : sans groupes, la route n'existe pas (lot 13).
+            throw new RessourceIntrouvableException("Message introuvable.");
+        }
         Message message = messageAccessible(admin, messageId);
         Conversation conversation = serviceConversations.accessible(admin, message.getConversation().getId());
         if (conversation.estPrivee()) {

@@ -212,4 +212,6 @@ Les membres les plus proches parmi ceux que je peux voir sur la carte (`limite` 
 ## Ce qui ne change pas
 
 - L'étape « Explorer la carte » de la checklist d'accueil (`PUT /accueil/carte-visitee`).
-- La tâche planifiée qui supprime les partages expirés (elle ne concerne plus que d'anciens partages ; les nouveaux n'expirent pas).
+
+La tâche planifiée qui supprimait les partages expirés a été retirée au lot 13 : depuis le lot 12, un partage n'expire
+plus (`dateFin` vaut toujours `null`).

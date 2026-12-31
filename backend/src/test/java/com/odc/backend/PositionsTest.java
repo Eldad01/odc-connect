@@ -20,15 +20,12 @@ import com.odc.backend.entite.Conversation;
 import com.odc.backend.entite.Role;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.Utilisateur;
-import com.odc.backend.planificateur.TachePartagesPosition;
 
 /** Partage de position : /positions/moi, /positions/moi/coordonnees et GET /positions. */
 class PositionsTest extends BaseMessagerieTest {
 
     @Autowired
     private ConversationDepot conversationDepot;
-    @Autowired
-    private TachePartagesPosition tache;
 
     @Test
     void parDefautLeModeFantome() throws Exception {
@@ -167,23 +164,6 @@ class PositionsTest extends BaseMessagerieTest {
         visibles(awa).andExpect(jsonPath("$.totalElements").value(0));
         mockMvc.perform(get("/positions/moi").with(connecte(jean))).andExpect(jsonPath("$.actif").value(false));
         placer(jean, 1, 1).andExpect(status().isConflict());
-    }
-
-    @Test
-    void laTachePlanifieeSupprimeSeulementLesPartagesExpires() throws Exception {
-        Utilisateur awa = participant("Awa");
-        Utilisateur jean = participant("Jean");
-        Utilisateur rose = participant("Rose");
-        partager(awa, "{\"visibilite\":\"CONTACTS\",\"duree\":\"UNE_HEURE\"}");
-        partager(jean, "{\"visibilite\":\"CHOISIS\",\"duree\":\"UNE_HEURE\",\"destinataires\":[" + rose.getId() + "]}");
-        expirer(jean);
-
-        tache.supprimerPartagesExpires();
-
-        assertThat(lignesDePartage(jean)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM partage_position_destinataire WHERE utilisateur_id = ?",
-                Integer.class, jean.getId())).isZero();
-        assertThat(lignesDePartage(awa)).isEqualTo(1);
     }
 
     @Test

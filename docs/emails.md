@@ -4,6 +4,19 @@ L'application envoie 8 sortes d'e-mails (contrat `ServiceEmail`). Avec Gmail con
 `ServiceEmailReel` les envoie vraiment. Sans Gmail, `ServiceEmailProvisoire` n'envoie rien : il écrit une ligne
 dans les journaux.
 
+## E-mails « nouvelle offre » et « rappel d'offre » : désactivés en v1 (lot 13)
+
+Le prototype prévoit les notifications **dans l'application uniquement**. Tant que le réglage
+`app.email.notifications-communaute` est faux (valeur par défaut, en développement comme en production) :
+
+- l'e-mail « nouvelle offre » ne part pas ; la notification `NOUVELLE_OFFRE` est créée dans l'application comme avant ;
+- l'e-mail de rappel ne part pas ; la notification `RAPPEL` est créée dans l'application comme avant (elle évite
+  aussi les rappels en double) ;
+- les **e-mails de compte** partent toujours : invitation, réinitialisation par l'admin, mot de passe oublié,
+  résultat de vérification.
+
+`EMAIL_NOTIFICATIONS_COMMUNAUTE=true` rend l'ancien comportement. Le contrat `ServiceEmail` ne change pas.
+
 ## Récupérer un lien en développement
 
 Le backend de développement est lancé avec `docker compose up -d` (fichier `compose.yaml` à la racine).
@@ -53,8 +66,8 @@ reçu par toute l'application à la place du service d'envoi) :
 | Invitation | Renvoi (`POST /participants/{id}/invitation`) | Après la validation |
 | Réinitialisation par l'admin | `POST /participants/{id}/reinitialisation-mot-de-passe` | Après la validation |
 | Mot de passe oublié | `POST /auth/mot-de-passe-oublie` | Après la validation |
-| Nouvelle offre | Publication d'une offre | Après la validation de l'offre **et** des notifications créées |
-| Rappel 24 h avant la date limite | Tâche planifiée | Après la validation des notifications RAPPEL |
+| Nouvelle offre (désactivé en v1) | Publication d'une offre | Après la validation de l'offre **et** des notifications créées |
+| Rappel 24 h avant la date limite (désactivé en v1) | Tâche planifiée | Après la validation des notifications RAPPEL |
 | Résultat de vérification | `PATCH /periodes/{id}/verification` | Après la validation de la décision |
 
 Avec Gmail, `ServiceEmailReel` refait 3 essais en cas d'échec (30 secondes d'écart), puis abandonne en le notant

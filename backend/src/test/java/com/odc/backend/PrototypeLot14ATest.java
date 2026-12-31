@@ -49,6 +49,7 @@ import jakarta.servlet.http.Cookie;
  * commentaire du fil, organisateur dans les listes d'événements, tri des
  * commentaires et « Se souvenir de moi ».
  */
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class PrototypeLot14ATest extends BaseMessagerieTest {
 
     private static final String COOKIE = "jeton_renouvellement";

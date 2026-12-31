@@ -43,6 +43,7 @@ import com.odc.backend.service.ServiceNotification;
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 @Transactional
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class TachesPlanifieesTest {
 
     @Autowired

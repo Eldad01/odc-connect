@@ -45,7 +45,8 @@ public interface LectureConversationDepot extends JpaRepository<LectureConversat
             + " SET dernier_message_lu_id = EXCLUDED.dernier_message_lu_id, date_lecture = EXCLUDED.date_lecture"
             + " WHERE lecture_conversation.dernier_message_lu_id IS NULL"
             + " OR lecture_conversation.dernier_message_lu_id < EXCLUDED.dernier_message_lu_id", nativeQuery = true)
-    int toutLire(@Param("utilisateurId") Long utilisateurId, @Param("maintenant") LocalDateTime maintenant);
+    int toutLire(@Param("utilisateurId") Long utilisateurId, @Param("groupes") boolean groupes,
+            @Param("maintenant") LocalDateTime maintenant);
 
     /** Dernier message lu par cet utilisateur dans cette conversation (null s'il n'a rien lu). */
     @Query(value = "SELECT max(dernier_message_lu_id) FROM lecture_conversation"

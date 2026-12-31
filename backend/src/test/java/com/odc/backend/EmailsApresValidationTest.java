@@ -74,6 +74,7 @@ import com.odc.backend.service.ServiceVerificationPeriodes;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class EmailsApresValidationTest {
 
     private static final String PREFIXE = "av.";
