@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.Map;
 
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -35,6 +36,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /** Logique de consultation, publication et gestion des offres (US 02 à US 06). */
 @Service
@@ -53,6 +56,7 @@ public class ServiceOffre {
     private final ApplicationEventPublisher evenementPublisher;
     private final CompteurConsultations compteurConsultations;
     private final StockagePdfOffres stockagePdf;
+    private final ServiceJournalAdmin serviceJournal;
 
     /** PDF téléchargé : le fichier, son nom d'origine et sa taille. */
     public record TelechargementPdf(Resource fichier, String nomFichier, long taille) {
@@ -60,7 +64,9 @@ public class ServiceOffre {
 
     public ServiceOffre(OffreDepot offreDepot, FormationDepot formationDepot,
             ServiceUtilisateurConnecte utilisateurConnecte, ApplicationEventPublisher evenementPublisher,
-            CompteurConsultations compteurConsultations, StockagePdfOffres stockagePdf) {
+            CompteurConsultations compteurConsultations, StockagePdfOffres stockagePdf,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.offreDepot = offreDepot;
         this.formationDepot = formationDepot;
         this.utilisateurConnecte = utilisateurConnecte;
@@ -152,6 +158,8 @@ public class ServiceOffre {
         }
         Offre creee = offreDepot.save(offre);
         evenementPublisher.publishEvent(new OffrePublieeEvenement(creee.getId()));
+        serviceJournal.tracer(ActionAdmin.OFFRE_PUBLIEE, TypeCibleJournal.OFFRE, creee.getId(),
+                Map.of("formations", formations.size(), "pdf", avecPdf));
         return OffreConvertisseur.versReponse(creee);
     }
 
@@ -174,6 +182,7 @@ public class ServiceOffre {
         if (!offre.aUnMoyenDeCandidature()) {
             throw new RequeteInvalideException(MESSAGE_MOYEN_OBLIGATOIRE);
         }
+        serviceJournal.tracer(ActionAdmin.OFFRE_MODIFIEE, TypeCibleJournal.OFFRE, id);
         return OffreConvertisseur.versReponse(offreDepot.save(offre));
     }
 
@@ -235,6 +244,7 @@ public class ServiceOffre {
             throw new RequeteInvalideException(
                     "Impossible de retirer le dernier moyen de candidature : gardez un PDF, un lien ou un e-mail.");
         }
+        serviceJournal.tracer(ActionAdmin.OFFRE_MODIFIEE, TypeCibleJournal.OFFRE, id);
         return OffreConvertisseur.versReponse(offreDepot.save(offre));
     }
 
@@ -245,6 +255,7 @@ public class ServiceOffre {
         utilisateurConnecte.administrateur(principal);
         Offre offre = trouverOffre(id);
         offre.cloturer(LocalDateTime.now());
+        serviceJournal.tracer(ActionAdmin.OFFRE_CLOTUREE, TypeCibleJournal.OFFRE, id);
         return OffreConvertisseur.versReponse(offreDepot.save(offre));
     }
 
@@ -257,6 +268,7 @@ public class ServiceOffre {
         String pdf = offre.getPdfEmplacement();
         offreDepot.delete(offre);
         stockagePdf.supprimerApresCommit(pdf);
+        serviceJournal.tracer(ActionAdmin.OFFRE_SUPPRIMEE, TypeCibleJournal.OFFRE, id);
     }
 
     /** Ajoute ou remplace le PDF de l'offre (ADMIN) ; l'ancien fichier est effacé après la validation. */

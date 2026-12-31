@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +58,8 @@ import com.odc.backend.exception.LienExpireException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
 import com.odc.backend.service.ServiceAuthentification.SessionOuverte;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Liens d'invitation (V14) : un second chemin d'inscription, à côté de
@@ -92,12 +95,15 @@ public class ServiceInvitations {
     private final Clock horloge;
     private final TransactionTemplate transaction;
     private final SecureRandom aleatoire = new SecureRandom();
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceInvitations(LienInvitationDepot lienDepot, GroupeDepot groupeDepot,
             MembreGroupeDepot membreGroupeDepot, UtilisateurDepot utilisateurDepot, ParcoursDepot parcoursDepot,
             ParametresNotificationDepot parametresDepot, PasswordEncoder encodeurMotDePasse,
             ServiceAuthentification serviceAuthentification, LiensFrontend liensFrontend, Clock horloge,
-            PlatformTransactionManager gestionnaireTransactions) {
+            PlatformTransactionManager gestionnaireTransactions,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.lienDepot = lienDepot;
         this.groupeDepot = groupeDepot;
         this.membreGroupeDepot = membreGroupeDepot;
@@ -112,6 +118,18 @@ public class ServiceInvitations {
     }
 
     // ------------------------------------------------------------ administrateur
+
+    /** Détail du journal pour un lien créé : jamais l'e-mail ni le jeton (« emailImpose » dit seulement s'il y en a un). */
+    private static Map<String, Object> detailLien(Long groupeId, TypeLienInvitation type, Integer utilisationsMax,
+            Integer dureeJours, boolean emailImpose) {
+        Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("groupeId", groupeId);
+        detail.put("type", type);
+        detail.put("utilisationsMax", utilisationsMax);
+        detail.put("dureeJours", dureeJours);
+        detail.put("emailImpose", emailImpose);
+        return detail;
+    }
 
     /** Crée un lien ; la réponse donne le lien complet une seule fois. */
     @Transactional
@@ -130,6 +148,8 @@ public class ServiceInvitations {
                 groupe, requete.statutFormation(), requete.type(), maintenant.plusDays(requete.dureeJours()),
                 utilisationsMax, email, admin, maintenant));
         journal.info("Lien d'invitation créé : id {} (groupe {})", lien.getId(), groupe.getId());
+        serviceJournal.tracer(ActionAdmin.LIEN_CREE, TypeCibleJournal.LIEN_INVITATION, lien.getId(), detailLien(groupe.getId(),
+                requete.type(), utilisationsMax, requete.dureeJours(), email != null));
         return new LienInvitationCreeReponse(liensFrontend.inscription(jeton), versReponse(lien));
     }
 
@@ -146,6 +166,7 @@ public class ServiceInvitations {
                 .orElseThrow(() -> new RessourceIntrouvableException(LIEN_INCONNU));
         lien.revoquer(maintenant());
         journal.info("Lien d'invitation révoqué : id {}", id);
+        serviceJournal.tracer(ActionAdmin.LIEN_REVOQUE, TypeCibleJournal.LIEN_INVITATION, id);
         return versReponse(lien);
     }
 

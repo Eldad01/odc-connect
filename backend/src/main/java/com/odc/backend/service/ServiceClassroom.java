@@ -47,6 +47,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Classroom d'un groupe (V13) : parcours, modules, ressources et progression.
@@ -80,6 +82,7 @@ public class ServiceClassroom {
     private final StockageClassroom stockage;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     /** PDF à envoyer : le fichier, son nom, sa taille et son ETag (change à chaque nouveau fichier). */
     public record PdfTelecharge(Resource fichier, String nomFichier, long taille, String etag) {
@@ -88,7 +91,9 @@ public class ServiceClassroom {
     public ServiceClassroom(ParcoursGroupeDepot parcoursDepot, ModuleClassroomDepot moduleDepot,
             RessourceDepot ressourceDepot, RessourceTermineeDepot termineeDepot, GroupeDepot groupeDepot,
             MembreGroupeDepot membreGroupeDepot, StockageClassroom stockage, ApplicationEventPublisher evenements,
-            Clock horloge) {
+            Clock horloge,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.parcoursDepot = parcoursDepot;
         this.moduleDepot = moduleDepot;
         this.ressourceDepot = ressourceDepot;
@@ -207,6 +212,8 @@ public class ServiceClassroom {
         parcoursDepot.supprimerAvecContenu(groupeId);
         fichiers.forEach(stockage::supprimerApresCommit);
         journal.info("Parcours Classroom supprimé : groupe {} ({} fichiers)", groupeId, fichiers.size());
+        serviceJournal.tracer(ActionAdmin.PARCOURS_SUPPRIME, TypeCibleJournal.GROUPE, groupeId,
+                Map.of("fichiers", fichiers.size()));
     }
 
     /** Ajoute un module à la fin ; crée le parcours s'il manque (titre : l'intitulé du groupe). */

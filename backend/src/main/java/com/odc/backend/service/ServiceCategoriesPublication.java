@@ -14,6 +14,8 @@ import com.odc.backend.dto.CategoriePublicationRequete;
 import com.odc.backend.entite.CategoriePublication;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /** Catégories des publications (V11) : liste pour tous, gestion par l'administrateur. */
 @Service
@@ -23,8 +25,11 @@ public class ServiceCategoriesPublication {
 
     private final CategoriePublicationDepot categorieDepot;
     private final PublicationDepot publicationDepot;
+    private final ServiceJournalAdmin serviceJournal;
 
-    public ServiceCategoriesPublication(CategoriePublicationDepot categorieDepot, PublicationDepot publicationDepot) {
+    public ServiceCategoriesPublication(CategoriePublicationDepot categorieDepot, PublicationDepot publicationDepot,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.categorieDepot = categorieDepot;
         this.publicationDepot = publicationDepot;
     }
@@ -47,6 +52,7 @@ public class ServiceCategoriesPublication {
         CategoriePublication categorie = categorieDepot.save(new CategoriePublication(libelle, ordre,
                 Boolean.TRUE.equals(requete.reserveeAdmin())));
         journal.info("Catégorie de publication créée : id {}", categorie.getId());
+        serviceJournal.tracer(ActionAdmin.CATEGORIE_CREEE, TypeCibleJournal.CATEGORIE_PUBLICATION, categorie.getId());
         return versReponse(categorie);
     }
 
@@ -65,6 +71,7 @@ public class ServiceCategoriesPublication {
         if (requete.reserveeAdmin() != null) {
             categorie.setReserveeAdmin(requete.reserveeAdmin());
         }
+        serviceJournal.tracer(ActionAdmin.CATEGORIE_MODIFIEE, TypeCibleJournal.CATEGORIE_PUBLICATION, id);
         return versReponse(categorie);
     }
 
@@ -77,6 +84,7 @@ public class ServiceCategoriesPublication {
         }
         categorieDepot.delete(categorie);
         journal.info("Catégorie de publication supprimée : id {}", id);
+        serviceJournal.tracer(ActionAdmin.CATEGORIE_SUPPRIMEE, TypeCibleJournal.CATEGORIE_PUBLICATION, id);
     }
 
     private CategoriePublication trouver(Long id) {

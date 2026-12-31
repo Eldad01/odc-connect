@@ -44,6 +44,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Événements (V10) : vue du mois, « à venir », détail, inscriptions et gestion
@@ -78,6 +80,7 @@ public class ServiceEvenements {
     private final MembreGroupeDepot membreGroupeDepot;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     /** Résultat d'une inscription : le détail, et vrai si l'inscription vient d'être créée. */
     public record ResultatInscription(EvenementDetailReponse evenement, boolean nouvelle) {
@@ -85,7 +88,9 @@ public class ServiceEvenements {
 
     public ServiceEvenements(EvenementDepot evenementDepot, InscriptionEvenementDepot inscriptionDepot,
             GroupeDepot groupeDepot, MembreGroupeDepot membreGroupeDepot, ApplicationEventPublisher evenements,
-            Clock horloge) {
+            Clock horloge,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.evenementDepot = evenementDepot;
         this.inscriptionDepot = inscriptionDepot;
         this.groupeDepot = groupeDepot;
@@ -181,6 +186,7 @@ public class ServiceEvenements {
         evenementDepot.save(evenement);
         evenements.publishEvent(new EvenementCree(evenement.getId(), admin.getId()));
         journal.info("Événement créé : id {}", evenement.getId());
+        serviceJournal.tracer(ActionAdmin.EVENEMENT_CREE, TypeCibleJournal.EVENEMENT, evenement.getId());
         return versDetail(admin, evenement);
     }
 
@@ -212,6 +218,7 @@ public class ServiceEvenements {
             evenements.publishEvent(new EvenementModifie(id, admin.getId()));
         }
         journal.info("Événement modifié : id {}", id);
+        serviceJournal.tracer(ActionAdmin.EVENEMENT_MODIFIE, TypeCibleJournal.EVENEMENT, id);
         return versDetail(admin, evenement);
     }
 
@@ -225,6 +232,8 @@ public class ServiceEvenements {
         evenementDepot.delete(evenement);
         evenements.publishEvent(new EvenementSupprime(id, evenement.getTitre(), inscrits, groupeId, admin.getId()));
         journal.info("Événement supprimé : id {} ({} inscrits)", id, inscrits.size());
+        serviceJournal.tracer(ActionAdmin.EVENEMENT_SUPPRIME, TypeCibleJournal.EVENEMENT, id,
+                Map.of("inscrits", inscrits.size()));
     }
 
     // ---------------------------------------------------------------- outils

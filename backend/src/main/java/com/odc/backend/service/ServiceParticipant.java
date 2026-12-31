@@ -1,6 +1,7 @@
 package com.odc.backend.service;
 
 import java.util.Locale;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,8 @@ import com.odc.backend.entite.TypeJeton;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -49,13 +52,16 @@ public class ServiceParticipant {
     private final ServiceJeton serviceJeton;
     private final ServiceEmail serviceEmail;
     private final LiensFrontend liensFrontend;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceParticipant(UtilisateurDepot utilisateurDepot,
             FormationDepot formationDepot,
             ParcoursDepot parcoursDepot,
             ServiceJeton serviceJeton,
             ServiceEmail serviceEmail,
-            LiensFrontend liensFrontend) {
+            LiensFrontend liensFrontend,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.utilisateurDepot = utilisateurDepot;
         this.formationDepot = formationDepot;
         this.parcoursDepot = parcoursDepot;
@@ -124,6 +130,8 @@ public class ServiceParticipant {
         serviceEmail.envoyerInvitation(participant, liensFrontend.activation(jeton));
 
         journal.info("Participant inscrit : id {}", participant.getId());
+        serviceJournal.tracer(ActionAdmin.PARTICIPANT_INSCRIT, TypeCibleJournal.UTILISATEUR, participant.getId(),
+                Map.of("formationId", formation.getId(), "compteCree", true));
         return new ResultatInscription(ParticipantConvertisseur.versReponse(participant), true);
     }
 
@@ -138,6 +146,8 @@ public class ServiceParticipant {
         enregistrerParcoursValide(existant, formation, statut);
 
         journal.info("Parcours ajouté au participant id {} pour la formation id {}", existant.getId(), formation.getId());
+        serviceJournal.tracer(ActionAdmin.PARTICIPANT_INSCRIT, TypeCibleJournal.UTILISATEUR, existant.getId(),
+                Map.of("formationId", formation.getId(), "compteCree", false));
         return new ResultatInscription(ParticipantConvertisseur.versReponse(existant), false);
     }
 

@@ -16,6 +16,8 @@ import com.odc.backend.dto.FormationRequete;
 import com.odc.backend.entite.Formation;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /** Règles métier des formations (US 03, US 04). */
 @Service
@@ -26,9 +28,12 @@ public class ServiceFormation {
     private final FormationDepot formationDepot;
     private final ConversationDepot conversationDepot;
     private final GroupeDepot groupeDepot;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceFormation(FormationDepot formationDepot, ConversationDepot conversationDepot,
-            GroupeDepot groupeDepot) {
+            GroupeDepot groupeDepot,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.formationDepot = formationDepot;
         this.conversationDepot = conversationDepot;
         this.groupeDepot = groupeDepot;
@@ -51,6 +56,7 @@ public class ServiceFormation {
         // Le groupe de messagerie de la formation est créé une seule fois, ici.
         conversationDepot.creerGroupe(formation.getId());
         journal.info("Formation créée : {} (id {})", intitule, formation.getId());
+        serviceJournal.tracer(ActionAdmin.FORMATION_CREEE, TypeCibleJournal.FORMATION, formation.getId());
         return FormationConvertisseur.versReponse(formation);
     }
 
@@ -63,6 +69,7 @@ public class ServiceFormation {
         }
         formation.setIntitule(intitule);
         journal.info("Formation modifiée : id {} -> {}", id, intitule);
+        serviceJournal.tracer(ActionAdmin.FORMATION_MODIFIEE, TypeCibleJournal.FORMATION, id);
         return FormationConvertisseur.versReponse(formation);
     }
 
@@ -80,6 +87,7 @@ public class ServiceFormation {
         }
         formationDepot.delete(formation);
         journal.info("Formation supprimée : id {}", id);
+        serviceJournal.tracer(ActionAdmin.FORMATION_SUPPRIMEE, TypeCibleJournal.FORMATION, id);
     }
 
     private Formation trouver(Long id) {

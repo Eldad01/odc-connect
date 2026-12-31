@@ -56,7 +56,7 @@ class ServiceParticipantTest {
     @BeforeEach
     void creerService() {
         service = new ServiceParticipant(utilisateurDepot, formationDepot, parcoursDepot, serviceJeton,
-                serviceEmail, new LiensFrontend("http://localhost:4200"));
+                serviceEmail, new LiensFrontend("http://localhost:4200"), org.mockito.Mockito.mock(ServiceJournalAdmin.class));
     }
 
     @Test

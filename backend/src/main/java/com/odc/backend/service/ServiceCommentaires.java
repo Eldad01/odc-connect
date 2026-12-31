@@ -36,6 +36,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Commentaires des publications (V12) : un seul niveau de réponses, j'aime,
@@ -58,10 +60,13 @@ public class ServiceCommentaires {
     private final ServiceMentions serviceMentions;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceCommentaires(CommentaireDepot commentaireDepot, ReactionCommentaireDepot reactionDepot,
             MembreGroupeDepot membreGroupeDepot, ServicePublications servicePublications,
-            ServiceMentions serviceMentions, ApplicationEventPublisher evenements, Clock horloge) {
+            ServiceMentions serviceMentions, ApplicationEventPublisher evenements, Clock horloge,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.commentaireDepot = commentaireDepot;
         this.reactionDepot = reactionDepot;
         this.membreGroupeDepot = membreGroupeDepot;
@@ -160,6 +165,9 @@ public class ServiceCommentaires {
             }
         }
         journal.info("Commentaire supprimé : id {} (par l'utilisateur id {})", id, moi.getId());
+        if (!commentaire.getAuteur().getId().equals(moi.getId())) { // seulement le contenu d'un autre
+            serviceJournal.tracer(ActionAdmin.COMMENTAIRE_SUPPRIME, TypeCibleJournal.COMMENTAIRE, id);
+        }
     }
 
     @Transactional

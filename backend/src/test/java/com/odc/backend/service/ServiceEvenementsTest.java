@@ -63,7 +63,7 @@ class ServiceEvenementsTest {
     void creerService() {
         Clock horloge = Clock.fixed(Instant.parse("2027-01-10T10:00:00Z"), ZoneOffset.UTC);
         service = new ServiceEvenements(evenementDepot, inscriptionDepot, groupeDepot, membreGroupeDepot,
-                publication, horloge);
+                publication, horloge, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         admin = utilisateur(1, Role.ADMIN);
         awa = utilisateur(5, Role.PARTICIPANT);
     }

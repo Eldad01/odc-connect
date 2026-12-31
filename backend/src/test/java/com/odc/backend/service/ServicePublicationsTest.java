@@ -86,7 +86,7 @@ class ServicePublicationsTest {
         service = new ServicePublications(publicationDepot, categorieDepot, reactionDepot, enregistrementDepot,
                 groupeDepot, membreGroupeDepot, serviceAnnuaire, stockageImages, publication,
                 Clock.fixed(Instant.parse("2027-01-10T10:00:00Z"), ZoneOffset.UTC), commentaireDepot, serviceMentions,
-                serviceSondages);
+                serviceSondages, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         awa = new Utilisateur("Traoré", "Awa", "awa@exemple.com", Role.PARTICIPANT, StatutCompte.ACTIF);
         ReflectionTestUtils.setField(awa, "id", 5L);
         groupe = new Groupe(new Formation("Développement web"), "Full Stack 2026", null, LocalDateTime.now());

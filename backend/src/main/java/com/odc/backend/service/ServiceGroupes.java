@@ -38,6 +38,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Groupes : promotions d'une formation et rôle de chaque membre (V7).
@@ -68,11 +70,14 @@ public class ServiceGroupes {
     private final EvenementDepot evenementDepot;
     private final PublicationDepot publicationDepot;
     private final ParcoursGroupeDepot parcoursGroupeDepot;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceGroupes(GroupeDepot groupeDepot, MembreGroupeDepot membreDepot, FormationDepot formationDepot,
             UtilisateurDepot utilisateurDepot, ServiceActivite serviceActivite, Clock horloge,
             EvenementDepot evenementDepot, PublicationDepot publicationDepot,
-            ParcoursGroupeDepot parcoursGroupeDepot) {
+            ParcoursGroupeDepot parcoursGroupeDepot,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.groupeDepot = groupeDepot;
         this.membreDepot = membreDepot;
         this.formationDepot = formationDepot;
@@ -146,6 +151,7 @@ public class ServiceGroupes {
         Groupe groupe = groupeDepot.save(new Groupe(formation, intitule, description(requete.description()),
                 LocalDateTime.now(horloge)));
         journal.info("Groupe créé : id {} (formation {})", groupe.getId(), formation.getId());
+        serviceJournal.tracer(ActionAdmin.GROUPE_CREE, TypeCibleJournal.GROUPE, groupe.getId());
         return GroupeConvertisseur.versDetail(groupe, 0, 0, null, List.of());
     }
 
@@ -159,6 +165,7 @@ public class ServiceGroupes {
         }
         groupe.modifier(formation, intitule, description(requete.description()));
         journal.info("Groupe modifié : id {}", groupeId);
+        serviceJournal.tracer(ActionAdmin.GROUPE_MODIFIE, TypeCibleJournal.GROUPE, groupeId);
         return detail(admin, groupeId);
     }
 
@@ -181,6 +188,7 @@ public class ServiceGroupes {
         }
         groupeDepot.delete(groupe);
         journal.info("Groupe supprimé : id {}", groupeId);
+        serviceJournal.tracer(ActionAdmin.GROUPE_SUPPRIME, TypeCibleJournal.GROUPE, groupeId);
     }
 
     /**
@@ -201,6 +209,8 @@ public class ServiceGroupes {
         }
         MembreGroupe membre = membreDepot.save(new MembreGroupe(groupe, utilisateur, role, LocalDateTime.now(horloge)));
         journal.info("Membre ajouté au groupe {} : utilisateur id {} ({})", groupeId, utilisateurId, role);
+        serviceJournal.tracer(ActionAdmin.MEMBRE_AJOUTE, TypeCibleJournal.UTILISATEUR, utilisateurId,
+                Map.of("groupeId", groupeId, "role", role));
         return versReponse(membre, true);
     }
 
@@ -209,6 +219,8 @@ public class ServiceGroupes {
         MembreGroupe membre = adhesion(groupeId, utilisateurId);
         membre.setRole(role);
         journal.info("Rôle changé dans le groupe {} : utilisateur id {} ({})", groupeId, utilisateurId, role);
+        serviceJournal.tracer(ActionAdmin.ROLE_MODIFIE, TypeCibleJournal.UTILISATEUR, utilisateurId,
+                Map.of("groupeId", groupeId, "role", role));
         return versReponse(membre, true);
     }
 
@@ -216,6 +228,8 @@ public class ServiceGroupes {
     public void retirerMembre(Long groupeId, Long utilisateurId) {
         membreDepot.delete(adhesion(groupeId, utilisateurId));
         journal.info("Membre retiré du groupe {} : utilisateur id {}", groupeId, utilisateurId);
+        serviceJournal.tracer(ActionAdmin.MEMBRE_RETIRE, TypeCibleJournal.UTILISATEUR, utilisateurId,
+                Map.of("groupeId", groupeId));
     }
 
     // ---------------------------------------------------------------- outils

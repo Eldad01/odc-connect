@@ -29,6 +29,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /** Signalements d'un message ou d'un membre, traités par l'ADMIN. */
 @Service
@@ -44,10 +46,13 @@ public class ServiceSignalements {
     private final ServiceAnnuaire serviceAnnuaire;
     private final Clock horloge;
     private final ApplicationEventPublisher evenements;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceSignalements(SignalementDepot signalementDepot, MessageDepot messageDepot,
             UtilisateurDepot utilisateurDepot, ServiceConversations serviceConversations,
-            ServiceAnnuaire serviceAnnuaire, Clock horloge, ApplicationEventPublisher evenements) {
+            ServiceAnnuaire serviceAnnuaire, Clock horloge, ApplicationEventPublisher evenements,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.signalementDepot = signalementDepot;
         this.messageDepot = messageDepot;
         this.utilisateurDepot = utilisateurDepot;
@@ -157,6 +162,8 @@ public class ServiceSignalements {
             signalement.getMessage().setEpingle(false);
         }
         signalement.traiter(moderateur, maintenant);
+        serviceJournal.tracer(ActionAdmin.SIGNALEMENT_TRAITE, TypeCibleJournal.SIGNALEMENT, signalementId,
+                Map.of("supprimerMessage", supprimerMessage));
         evenements.publishEvent(new SignalementTraite(signalement.getId(), signalement.getAuteur().getId(),
                 admin.getId()));
         return SignalementConvertisseur.versReponse(signalement);

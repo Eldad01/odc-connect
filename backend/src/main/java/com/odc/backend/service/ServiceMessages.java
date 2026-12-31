@@ -31,6 +31,8 @@ import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Messages d'une conversation : lecture (par pages de 30, historique, nouveaux
@@ -53,11 +55,14 @@ public class ServiceMessages {
     private final VersionsMessagerie versions;
     private final ParametresNotificationDepot parametresDepot;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceMessages(ServiceConversations serviceConversations, ServiceRelationsMembres serviceRelations,
             MessageDepot messageDepot, LectureConversationDepot lectureDepot, NotificationDepot notificationDepot,
             UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge,
-            ParametresNotificationDepot parametresDepot) {
+            ParametresNotificationDepot parametresDepot,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.serviceConversations = serviceConversations;
         this.serviceRelations = serviceRelations;
         this.messageDepot = messageDepot;
@@ -173,6 +178,7 @@ public class ServiceMessages {
         Message message = messageAccessible(admin, messageId);
         message.supprimer(utilisateurDepot.getReferenceById(admin.getId()), LocalDateTime.now(horloge));
         message.setEpingle(false);
+        serviceJournal.tracer(ActionAdmin.MESSAGE_SUPPRIME, TypeCibleJournal.MESSAGE, messageId);
     }
 
     @Transactional(readOnly = true)

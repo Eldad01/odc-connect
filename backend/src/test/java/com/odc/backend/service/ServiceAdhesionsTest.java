@@ -62,7 +62,7 @@ class ServiceAdhesionsTest {
     @BeforeEach
     void creerService() {
         Clock horloge = Clock.fixed(Instant.parse("2026-12-30T10:00:00Z"), ZoneOffset.UTC);
-        service = new ServiceAdhesions(demandeDepot, groupeDepot, membreDepot, utilisateurDepot, evenements, horloge);
+        service = new ServiceAdhesions(demandeDepot, groupeDepot, membreDepot, utilisateurDepot, evenements, horloge, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         Formation web = new Formation("Développement web");
         ReflectionTestUtils.setField(web, "id", 3L);
         groupe = new Groupe(web, "Full Stack 2026", null, MAINTENANT.minusMonths(1));

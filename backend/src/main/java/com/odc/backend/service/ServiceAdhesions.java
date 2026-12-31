@@ -37,6 +37,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Demandes d'adhésion à un groupe : un participant ACTIF demande, un
@@ -61,10 +63,13 @@ public class ServiceAdhesions {
     private final UtilisateurDepot utilisateurDepot;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceAdhesions(DemandeAdhesionDepot demandeDepot, GroupeDepot groupeDepot,
             MembreGroupeDepot membreDepot, UtilisateurDepot utilisateurDepot, ApplicationEventPublisher evenements,
-            Clock horloge) {
+            Clock horloge,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.demandeDepot = demandeDepot;
         this.groupeDepot = groupeDepot;
         this.membreDepot = membreDepot;
@@ -157,6 +162,9 @@ public class ServiceAdhesions {
         evenements.publishEvent(new DemandeAdhesionTraitee(demande.getId(), demandeur.getId(), admin.getId(),
                 decision == StatutDemande.ACCEPTEE));
         journal.info("Demande d'adhésion {} : id {}, groupe id {}", decision, demandeId, demande.getGroupe().getId());
+        serviceJournal.tracer(decision == StatutDemande.ACCEPTEE ? ActionAdmin.ADHESION_ACCEPTEE
+                : ActionAdmin.ADHESION_REFUSEE, TypeCibleJournal.DEMANDE_ADHESION, demandeId,
+                Map.of("groupeId", demande.getGroupe().getId()));
         return DemandeAdhesionConvertisseur.versReponse(demande);
     }
 

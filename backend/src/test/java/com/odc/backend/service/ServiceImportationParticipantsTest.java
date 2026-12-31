@@ -70,7 +70,7 @@ class ServiceImportationParticipantsTest {
     void creerService() {
         service = new ServiceImportationParticipants(lecteurFichierParticipants, formationDepot,
                 utilisateurDepot, parcoursDepot, ecritureLotsParticipants, serviceJeton, serviceEmail,
-                new LiensFrontend("http://localhost:4200"));
+                new LiensFrontend("http://localhost:4200"), org.mockito.Mockito.mock(ServiceJournalAdmin.class));
     }
 
     @Test

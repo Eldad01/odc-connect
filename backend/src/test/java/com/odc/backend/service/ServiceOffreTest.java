@@ -67,7 +67,7 @@ class ServiceOffreTest {
         // la vraie règle commune, branchée sur le dépôt simulé
         serviceOffre = new ServiceOffre(offreDepot, formationDepot,
                 new ServiceUtilisateurConnecte(utilisateurDepot), evenementPublisher, compteurConsultations,
-                stockagePdf);
+                stockagePdf, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         formation = mock(Formation.class);
         administrateur = new Utilisateur("Test", "Admin", "admin@exemple.com", Role.ADMIN, StatutCompte.ACTIF);
         connecter(administrateur.getEmail());

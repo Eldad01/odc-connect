@@ -54,6 +54,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Fil de la communauté, étape A (V11) : publications, j'aime, signets,
@@ -92,6 +94,7 @@ public class ServicePublications {
     private final CommentaireDepot commentaireDepot;
     private final ServiceMentions serviceMentions;
     private final ServiceSondages serviceSondages;
+    private final ServiceJournalAdmin serviceJournal;
 
     /** Image à envoyer : le fichier, son type, sa taille et son ETag (change à chaque nouvelle image). */
     public record ImageTelechargee(Resource fichier, TypeImage type, long taille, String etag) {
@@ -101,7 +104,9 @@ public class ServicePublications {
             ReactionPublicationDepot reactionDepot, PublicationEnregistreeDepot enregistrementDepot,
             GroupeDepot groupeDepot, MembreGroupeDepot membreGroupeDepot, ServiceAnnuaire serviceAnnuaire,
             StockageImagesPublications stockageImages, ApplicationEventPublisher evenements, Clock horloge,
-            CommentaireDepot commentaireDepot, ServiceMentions serviceMentions, ServiceSondages serviceSondages) {
+            CommentaireDepot commentaireDepot, ServiceMentions serviceMentions, ServiceSondages serviceSondages,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.publicationDepot = publicationDepot;
         this.categorieDepot = categorieDepot;
         this.reactionDepot = reactionDepot;
@@ -265,9 +270,13 @@ public class ServicePublications {
             throw new AccesRefuseException("Vous ne pouvez pas supprimer cette publication.");
         }
         String image = publication.getImageEmplacement();
+        Long auteurId = publication.getAuteur().getId();
         publicationDepot.supprimerAvecDependances(id);
         stockageImages.supprimerApresCommit(image);
         journal.info("Publication supprimée : id {} (par l'utilisateur id {})", id, moi.getId());
+        if (!auteurId.equals(moi.getId())) { // seulement le contenu d'un autre (rien si ce n'est pas un admin)
+            serviceJournal.tracer(ActionAdmin.PUBLICATION_SUPPRIMEE, TypeCibleJournal.PUBLICATION, id);
+        }
     }
 
     /** « J'aime » ; répété, il ne crée pas de doublon. */

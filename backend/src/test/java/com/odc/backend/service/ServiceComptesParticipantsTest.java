@@ -44,7 +44,7 @@ class ServiceComptesParticipantsTest {
     @BeforeEach
     void creerService() {
         service = new ServiceComptesParticipants(utilisateurDepot, serviceJeton, serviceEmail,
-                new LiensFrontend("http://localhost:4200"));
+                new LiensFrontend("http://localhost:4200"), org.mockito.Mockito.mock(ServiceJournalAdmin.class));
     }
 
     @Test

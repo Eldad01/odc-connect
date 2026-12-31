@@ -79,7 +79,7 @@ class ServiceGroupesTest {
         Clock horloge = Clock.fixed(MAINTENANT, ZoneOffset.UTC);
         service = new ServiceGroupes(groupeDepot, membreDepot, formationDepot, utilisateurDepot,
                 new ServiceActivite(utilisateurDepot, horloge), horloge, evenementDepot,
-                publicationDepot, parcoursGroupeDepot);
+                publicationDepot, parcoursGroupeDepot, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         web = new Formation("Développement web");
         ReflectionTestUtils.setField(web, "id", 3L);
         fullStack = new Groupe(web, "Full Stack 2026", null, LocalDateTime.of(2026, 1, 5, 9, 0));
