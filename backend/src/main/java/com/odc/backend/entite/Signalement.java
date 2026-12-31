@@ -35,6 +35,11 @@ public class Signalement {
     @JoinColumn(name = "membre_id")
     private Utilisateur membre;
 
+    /** V16 : motif choisi dans la liste ; « motif » garde le texte (ou le libellé s'il n'y a pas de texte). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "categorie", nullable = false, length = 20)
+    private CategorieSignalement categorie = CategorieSignalement.AUTRE;
+
     @Column(name = "motif", nullable = false, length = 500)
     private String motif;
 
@@ -64,6 +69,16 @@ public class Signalement {
         this.motif = motif;
         this.statut = StatutSignalement.OUVERT;
         this.dateSignalement = maintenant;
+    }
+
+    public Signalement(Utilisateur auteur, Message message, Utilisateur membre, CategorieSignalement categorie,
+            String motif, LocalDateTime maintenant) {
+        this(auteur, message, membre, motif, maintenant);
+        this.categorie = categorie;
+    }
+
+    public CategorieSignalement getCategorie() {
+        return categorie;
     }
 
     public void traiter(Utilisateur administrateur, LocalDateTime maintenant) {

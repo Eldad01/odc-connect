@@ -92,6 +92,8 @@ l'e-mail**). Les champs sans objet valent `null`.
 | `EVENEMENT_MODIFIE` | date, heure, format, lieu ou lien Visio changés | « Atelier Angular a changé : vérifiez la date et le lieu » | `evenement` | l'événement |
 | `EVENEMENT_ANNULE` | événement supprimé | « Atelier Angular a été annulé » | `evenement.titre` (`evenement.id` vaut `null`) | aucun lien |
 | `SIGNALEMENT_TRAITE` | mon signalement a été traité | « Votre signalement a été traité. Merci. » | `signalementId` | aucun lien |
+| `ADHESION_ACCEPTEE` | ma demande pour rejoindre un groupe est acceptée (lot 10) | « Admin ODC a accepté votre demande de rejoindre Full Stack 2026 » | `personne` (l'administrateur), `groupe` | le groupe |
+| `ADHESION_REFUSEE` | ma demande est refusée (lot 10) | « Votre demande pour rejoindre Full Stack 2026 n'a pas été acceptée. » + « Motif : … » si `motif` | `groupe`, `motif` (peut valoir `null`) | aucun lien |
 
 **Champs ajoutés (lot 9)** à chaque notification :
 
@@ -138,8 +140,11 @@ l'e-mail**). Les champs sans objet valent `null`.
 | `publicationsGroupes` | **coupée** | `NOUVELLE_PUBLICATION` (sauf les annonces de l'ODC) |
 | `confirmationLecture` | activée | pas une notification : la confirmation de lecture de la messagerie (même réglage que `/messagerie/parametres`) |
 
-`INSCRIPTION_EVENEMENT`, `EVENEMENT_MODIFIE`, `EVENEMENT_ANNULE`, `DEMANDE_CONTACT`, `DEMANDE_ACCEPTEE` et
-`SIGNALEMENT_TRAITE` sont toujours envoyées.
+`INSCRIPTION_EVENEMENT`, `EVENEMENT_MODIFIE`, `EVENEMENT_ANNULE`, `DEMANDE_CONTACT`, `DEMANDE_ACCEPTEE`,
+`SIGNALEMENT_TRAITE`, `ADHESION_ACCEPTEE` et `ADHESION_REFUSEE` sont toujours envoyées. Les deux dernières
+n'appartiennent à aucune catégorie du filtre `categorie` : elles apparaissent sous « Toutes ».
+
+Lot 10 : chaque notification a aussi le champ `motif` (motif du refus pour `ADHESION_REFUSEE`, sinon `null`).
 
 ### GET /notifications/preferences
 
@@ -802,19 +807,33 @@ Une tâche planifiée supprime les partages expirés toutes les 5 minutes. En at
 
 ### POST /signalements
 
-Rôle : tout utilisateur connecté. Corps, avec **exactement une** cible :
+Rôle : tout utilisateur connecté. Corps, avec **exactement une** cible, un motif choisi dans la liste
+(`categorie`) et un texte facultatif (`details`) :
 
 ```json
-{ "messageId": 102, "motif": "Propos insultants" }
+{ "messageId": 102, "categorie": "PROPOS_DEPLACES", "details": "Insultes répétées" }
 ```
 
 ou
 
 ```json
-{ "membreId": 9, "motif": "Faux profil" }
+{ "membreId": 9, "categorie": "FAUX_PROFIL" }
 ```
 
-- Le motif est enregistré sans les espaces autour. Il doit alors faire de 1 à 500 caractères.
+| `categorie` | Libellé à afficher | Grave |
+|---|---|---|
+| `PROPOS_DEPLACES` | Propos déplacés | non |
+| `HARCELEMENT` | Harcèlement | **oui** |
+| `FAUX_PROFIL` | Faux profil | non |
+| `SPAM` | Spam ou publicité | non |
+| `CONTENU_ILLEGAL` | Contenu illégal ou dangereux | **oui** |
+| `AUTRE` | Autre (texte obligatoire) | non |
+
+- `details` est enregistré sans les espaces autour, 500 caractères au plus ; il est **obligatoire** pour `AUTRE`.
+- Le champ `motif` de la réponse garde le texte saisi, ou le libellé de la catégorie s'il n'y a pas de texte.
+- **Ancienne forme, toujours acceptée** : `{ "membreId": 9, "motif": "Faux profil" }` (sans `categorie`).
+  Le texte est obligatoire (1 à 500 caractères) et la catégorie vaut `AUTRE`. Les signalements faits avant
+  le lot 10 ont aussi la catégorie `AUTRE`.
 - Réponse : **201**, avec l'en-tête `Location: /signalements/8`.
 
 ```json
@@ -825,18 +844,24 @@ ou
   "messageId": 102, "conversationId": 12, "extraitMessage": "Texte du message signalé",
   "auteurMessage": { "id": 9, "nom": "Sawadogo", "prenom": "Ben" },
   "membre": null,
-  "motif": "Propos insultants",
+  "motif": "Insultes répétées",
   "statut": "OUVERT",
   "dateSignalement": "2026-12-24T10:40:00",
-  "traitePar": null, "dateTraitement": null
+  "traitePar": null, "dateTraitement": null,
+  "categorie": "PROPOS_DEPLACES", "libelleCategorie": "Propos déplacés",
+  "prioritaire": false
 }
 ```
+
+**Signalement prioritaire** (calculé à chaque lecture) : un signalement `OUVERT` est prioritaire si sa
+catégorie est grave (`HARCELEMENT`, `CONTENU_ILLEGAL`), **ou** si sa cible (le même message ou le même membre)
+a au moins **3 signalements ouverts d'auteurs différents**. Un signalement traité n'est jamais prioritaire.
 
 Erreurs :
 
 | Code | Cas |
 |---|---|
-| 400 | aucune cible ou deux cibles ; motif vide ou trop long ; se signaler soi-même ou son propre message |
+| 400 | aucune cible ou deux cibles ; catégorie inconnue ; texte trop long ; `AUTRE` ou ancienne forme sans texte ; se signaler soi-même ou son propre message |
 | 404 | message inconnu ou que l'auteur ne voit pas ; membre inconnu ou non actif |
 | 409 | l'auteur a déjà un signalement `OUVERT` sur la même cible |
 
@@ -846,7 +871,8 @@ Paramètres :
 - `statut` : `OUVERT` ou `TRAITE` (facultatif ; sans lui, tous) ;
 - `page` et `size`.
 
-Ordre : les signalements ouverts d'abord, du plus ancien au plus récent.
+Ordre : les signalements **prioritaires** d'abord, puis les autres ouverts, du plus ancien au plus récent,
+puis les traités.
 
 Réponse : **200**, une page de signalements au format ci-dessus. Pour une cible membre, `membre` est rempli et les champs du message valent `null`.
 

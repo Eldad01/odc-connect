@@ -80,6 +80,11 @@ public class Notification {
     @Column(name = "signalement_id")
     private Long signalementId;
 
+    /** V16 : la demande d'adhésion acceptée ou refusée. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "demande_adhesion_id")
+    private DemandeAdhesion demandeAdhesion;
+
     /** Copie du titre de l'événement, gardée même après sa suppression. */
     @Column(name = "titre", length = 200)
     private String titre;
@@ -180,6 +185,10 @@ public class Notification {
 
     public Evenement getEvenement() {
         return evenement;
+    }
+
+    public DemandeAdhesion getDemandeAdhesion() {
+        return demandeAdhesion;
     }
 
     public Long getSignalementId() {

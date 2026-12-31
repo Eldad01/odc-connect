@@ -46,7 +46,8 @@ public final class NotificationConvertisseur {
                 notification.getDateEnvoi(), offreId, titreOffre,
                 PersonneConvertisseur.versReponse(notification.getUtilisateurLie()), conversationId, groupe,
                 publication(notification.getPublication()), commentaire(notification.getCommentaire()), evenement,
-                notification.getSignalementId(), lienVisio);
+                notification.getSignalementId(), lienVisio,
+                notification.getDemandeAdhesion() == null ? null : notification.getDemandeAdhesion().getMotifRefus());
     }
 
     private static ElementNotificationReponse publication(Publication publication) {

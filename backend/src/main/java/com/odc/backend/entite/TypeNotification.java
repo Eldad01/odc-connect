@@ -23,5 +23,9 @@ public enum TypeNotification {
     /** V15 : nouvelle publication dans un de mes groupes (ou annonce de l'ODC). */
     NOUVELLE_PUBLICATION,
     /** V15 : mon signalement a été traité. */
-    SIGNALEMENT_TRAITE
+    SIGNALEMENT_TRAITE,
+    /** V16 : ma demande pour rejoindre un groupe est acceptée. */
+    ADHESION_ACCEPTEE,
+    /** V16 : ma demande pour rejoindre un groupe est refusée (avec le motif s'il y en a un). */
+    ADHESION_REFUSEE
 }

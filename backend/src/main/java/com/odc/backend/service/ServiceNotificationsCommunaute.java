@@ -252,6 +252,26 @@ public class ServiceNotificationsCommunaute {
                 """, Map.of("signalementId", evenement.signalementId(), "adminId", evenement.adminId()));
     }
 
+    // ------------------------------------------------------------- adhésions
+
+    /**
+     * ADHESION_ACCEPTEE ou ADHESION_REFUSEE pour le demandeur (compte ACTIF,
+     * jamais l'administrateur lui-même) ; toujours envoyée, sans préférence.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int adhesionTraitee(DemandeAdhesionTraitee evenement) {
+        String type = evenement.acceptee() ? "ADHESION_ACCEPTEE" : "ADHESION_REFUSEE";
+        return inserer(type, """
+                INSERT INTO notification (participant_id, type, date_envoi, lue, utilisateur_lie_id, groupe_id,
+                                          demande_adhesion_id)
+                SELECT u.id, :type, :maintenant, FALSE, :adminId, d.groupe_id, d.id
+                FROM demande_adhesion d
+                JOIN utilisateur u ON u.id = d.utilisateur_id AND u.statut = 'ACTIF' AND u.id <> :adminId
+                WHERE d.id = :demandeId
+                RETURNING participant_id
+                """, Map.of("type", type, "demandeId", evenement.demandeId(), "adminId", evenement.adminId()));
+    }
+
     // ------------------------------------------------------------------ outils
 
     private int inserer(String type, String sql, Map<String, ?> valeurs) {

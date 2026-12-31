@@ -38,18 +38,21 @@ public interface NotificationDepot extends JpaRepository<Notification, Long> {
             Collection<TypeNotification> types, Pageable pageable);
 
     /** Toutes les notifications d'un utilisateur, la plus récente d'abord. */
-    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement"})
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement",
+            "demandeAdhesion"})
     Page<Notification> findByParticipantIdOrderByDateEnvoiDescIdDesc(Long utilisateurId, Pageable pageable);
 
     /** Les notifications non lues d'un utilisateur, la plus récente d'abord. */
-    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement"})
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement",
+            "demandeAdhesion"})
     Page<Notification> findByParticipantIdAndLueFalseOrderByDateEnvoiDescIdDesc(Long utilisateurId,
             Pageable pageable);
 
     long countByParticipantIdAndLueFalse(Long utilisateurId);
 
     /** Ses notifications de ces types (filtre par catégorie), les non lues seulement si demandé. */
-    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement"})
+    @EntityGraph(attributePaths = {"offre", "utilisateurLie", "groupe", "publication", "commentaire", "evenement",
+            "demandeAdhesion"})
     @Query(value = """
             select n from Notification n
             where n.participant.id = :utilisateurId and n.type in :types and (:nonLues = false or n.lue = false)

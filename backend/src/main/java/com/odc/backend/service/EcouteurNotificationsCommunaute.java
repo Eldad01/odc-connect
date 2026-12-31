@@ -75,6 +75,12 @@ public class EcouteurNotificationsCommunaute {
         executer("SignalementTraite", () -> notifications.signalementTraite(evenement));
     }
 
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void adhesionTraitee(DemandeAdhesionTraitee evenement) {
+        executer("DemandeAdhesionTraitee", () -> notifications.adhesionTraitee(evenement));
+    }
+
     private void executer(String nom, Supplier<Integer> creation) {
         try {
             creation.get();

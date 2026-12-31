@@ -34,4 +34,14 @@ public interface GroupeDepot extends JpaRepository<Groupe, Long> {
             + "where m.id.utilisateurId = :utilisateurId order by lower(g.intitule), g.id",
             countQuery = "select count(m) from MembreGroupe m where m.id.utilisateurId = :utilisateurId")
     Page<Groupe> listerDe(@Param("utilisateurId") Long utilisateurId, Pageable pageable);
+
+    /** Groupes dont cette personne n'est pas membre (d'une formation, ou tous), par intitulé. */
+    @Query(value = "select g from Groupe g join fetch g.formation f where (:formationId is null or f.id = :formationId) "
+            + "and not exists (select 1 from MembreGroupe m where m.id.groupeId = g.id "
+            + "and m.id.utilisateurId = :utilisateurId) order by lower(g.intitule), g.id",
+            countQuery = "select count(g) from Groupe g where (:formationId is null or g.formation.id = :formationId) "
+            + "and not exists (select 1 from MembreGroupe m where m.id.groupeId = g.id "
+            + "and m.id.utilisateurId = :utilisateurId)")
+    Page<Groupe> aRejoindre(@Param("utilisateurId") Long utilisateurId, @Param("formationId") Long formationId,
+            Pageable pageable);
 }
