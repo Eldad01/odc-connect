@@ -37,8 +37,6 @@ public class ControleurAuthentification {
     /** Nom du cookie qui contient le jeton de renouvellement. */
     public static final String COOKIE_RENOUVELLEMENT = "jeton_renouvellement";
 
-    private static final Duration DUREE_COOKIE = Duration.ofDays(7);
-
     private final ServiceAuthentification serviceAuthentification;
     private final ServiceMotDePasse serviceMotDePasse;
 
@@ -95,21 +93,25 @@ public class ControleurAuthentification {
     /** Réponse d'une session ouverte : jeton d'accès et cookie de renouvellement (aussi après une inscription). */
     static ResponseEntity<JetonAccesReponse> reponseSession(SessionOuverte session, HttpStatus statut) {
         return ResponseEntity.status(statut)
-                .header(HttpHeaders.SET_COOKIE, cookie(session.jetonRenouvellement(), DUREE_COOKIE).toString())
+                .header(HttpHeaders.SET_COOKIE, cookie(session.jetonRenouvellement(), session.dureeCookie()).toString())
                 .body(session.acces());
     }
 
     /**
      * Chemin "/" : en recette et en production, l'API est servie sous /api
      * (nginx), le cookie doit donc valoir pour toutes les adresses.
+     * Durée null : cookie de session (sans Max-Age), effacé à la fermeture du
+     * navigateur (« Se souvenir de moi » décoché).
      */
     private static ResponseCookie cookie(String valeur, Duration duree) {
-        return ResponseCookie.from(COOKIE_RENOUVELLEMENT, valeur)
+        ResponseCookie.ResponseCookieBuilder cookie = ResponseCookie.from(COOKIE_RENOUVELLEMENT, valeur)
                 .httpOnly(true)
                 .secure(true)
                 .sameSite("Strict")
-                .path("/")
-                .maxAge(duree)
-                .build();
+                .path("/");
+        if (duree != null) {
+            cookie.maxAge(duree);
+        }
+        return cookie.build();
     }
 }

@@ -31,6 +31,7 @@ import com.odc.backend.entite.Commentaire;
 import com.odc.backend.entite.MembreGroupe;
 import com.odc.backend.entite.MembreGroupeId;
 import com.odc.backend.entite.Publication;
+import com.odc.backend.entite.TriCommentaires;
 import com.odc.backend.entite.RoleGroupe;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
@@ -79,9 +80,20 @@ public class ServiceCommentaires {
     /** Commentaires principaux, le plus récent d'abord, chacun avec ses 3 réponses les plus récentes. */
     @Transactional(readOnly = true)
     public Page<CommentaireReponse> lister(Utilisateur moi, Long publicationId, Pageable pageable) {
+        return lister(moi, publicationId, TriCommentaires.RECENTS, pageable);
+    }
+
+    /** Même liste avec le tri (lot 14) : RECENTS (par défaut), ANCIENS ou POPULAIRES. */
+    @Transactional(readOnly = true)
+    public Page<CommentaireReponse> lister(Utilisateur moi, Long publicationId, TriCommentaires tri,
+            Pageable pageable) {
         Publication publication = servicePublications.visible(moi, publicationId);
-        Page<Commentaire> page = commentaireDepot.principaux(publicationId,
-                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+        PageRequest demande = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        Page<Commentaire> page = switch (tri == null ? TriCommentaires.RECENTS : tri) {
+            case ANCIENS -> commentaireDepot.principauxAnciens(publicationId, demande);
+            case POPULAIRES -> commentaireDepot.principauxPopulaires(publicationId, demande);
+            case RECENTS -> commentaireDepot.principaux(publicationId, demande);
+        };
         List<Long> ids = page.getContent().stream().map(Commentaire::getId).toList();
         List<Commentaire> reponses = ids.isEmpty() ? List.of()
                 : commentaireDepot.avecAuteur(commentaireDepot.dernieresReponses(ids));

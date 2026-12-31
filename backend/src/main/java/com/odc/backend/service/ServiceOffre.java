@@ -31,6 +31,8 @@ import com.odc.backend.dto.OffreResumeReponse;
 import com.odc.backend.entite.Formation;
 import com.odc.backend.entite.Offre;
 import com.odc.backend.entite.StatutOffre;
+import com.odc.backend.entite.TriOffres;
+import com.odc.backend.dto.CompteursOffresReponse;
 import com.odc.backend.entite.TypeOffre;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
@@ -83,13 +85,50 @@ public class ServiceOffre {
      * connecté : les résultats de deux comptes ne sont jamais mélangés, et la
      * vérification du rôle n'est jamais sautée.
      */
-    @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
-            key = "#formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' + #type + '|' "
-                    + "+ #pageable.pageNumber + '|' + #pageable.pageSize + '|' + #pageable.sort + '|' "
-                    + "+ ((#mesFormations or #statut != null) ? (#principal == null ? '' : #principal.name) : '*')")
     @Transactional(readOnly = true)
     public Page<OffreResumeReponse> lister(Principal principal, Long formationId, String motCle, StatutOffre statut,
             boolean mesFormations, TypeOffre type, Pageable pageable) {
+        return lister(principal, formationId, motCle, statut, mesFormations, type, TriOffres.RECENTES, pageable);
+    }
+
+    /**
+     * Même liste, avec le tri (lot 14) : RECENTES (par défaut) ou DATE_LIMITE. Le
+     * tri fait partie de la clé du cache.
+     */
+    @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
+            key = "#formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' + #type + '|' "
+                    + "+ #pageable.pageNumber + '|' + #pageable.pageSize + '|' + #pageable.sort + '|' "
+                    + "+ ((#mesFormations or #statut != null) ? (#principal == null ? '' : #principal.name) : '*')"
+                    + "+ '|' + (#tri == null ? 'RECENTES' : #tri)")
+    @Transactional(readOnly = true)
+    public Page<OffreResumeReponse> lister(Principal principal, Long formationId, String motCle, StatutOffre statut,
+            boolean mesFormations, TypeOffre type, TriOffres tri, Pageable pageable) {
+        Long participantId = verifierFiltres(principal, motCle, statut, mesFormations);
+        Page<Offre> offres = tri == TriOffres.DATE_LIMITE
+                ? offreDepot.rechercher(formationId, motCle, statut, participantId, type, tri, pageable)
+                : offreDepot.rechercher(formationId, motCle, statut, participantId, type, pageable);
+        return offres.map(OffreConvertisseur::versResume);
+    }
+
+    /**
+     * Nombre d'offres par type (lot 14), avec les mêmes filtres et les mêmes droits
+     * que la liste ; mis en cache comme elle (30 s au plus, vidé à chaque publication).
+     */
+    @Cacheable(value = ConfigurationCacheOffres.CACHE_OFFRES,
+            key = "'compteurs|' + #formationId + '|' + #motCle + '|' + #statut + '|' + #mesFormations + '|' "
+                    + "+ ((#mesFormations or #statut != null) ? (#principal == null ? '' : #principal.name) : '*')")
+    @Transactional(readOnly = true)
+    public CompteursOffresReponse compteurs(Principal principal, Long formationId, String motCle, StatutOffre statut,
+            boolean mesFormations) {
+        Long participantId = verifierFiltres(principal, motCle, statut, mesFormations);
+        Map<TypeOffre, Long> parType = offreDepot.compterParType(formationId, motCle, statut, participantId);
+        long tous = parType.values().stream().mapToLong(Long::longValue).sum();
+        return new CompteursOffresReponse(tous, parType.get(TypeOffre.STAGE), parType.get(TypeOffre.EMPLOI),
+                parType.get(TypeOffre.FORMATION), parType.get(TypeOffre.AUTRE));
+    }
+
+    /** Contrôles communs à la liste et aux compteurs ; renvoie le participant de « mes formations », ou null. */
+    private Long verifierFiltres(Principal principal, String motCle, StatutOffre statut, boolean mesFormations) {
         if (motCle != null && motCle.trim().length() > LONGUEUR_MAX_MOT_CLE) {
             throw new RequeteInvalideException("Le mot-clé ne doit pas dépasser 100 caractères.");
         }
@@ -100,8 +139,7 @@ public class ServiceOffre {
         if (mesFormations) {
             participantId = utilisateurConnecte.participant(principal).getId();
         }
-        return offreDepot.rechercher(formationId, motCle, statut, participantId, type, pageable)
-                .map(OffreConvertisseur::versResume);
+        return participantId;
     }
 
     /**

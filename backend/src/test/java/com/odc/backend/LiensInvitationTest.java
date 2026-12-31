@@ -177,6 +177,8 @@ class LiensInvitationTest extends BaseMessagerieTest {
                 .andExpect(jsonPath("$.jetonAcces").exists())
                 .andExpect(cookie().exists("jeton_renouvellement"))
                 .andExpect(cookie().httpOnly("jeton_renouvellement", true))
+                // Lot 14 : session courte, comme « Se souvenir de moi » décoché (cookie de session)
+                .andExpect(cookie().maxAge("jeton_renouvellement", -1))
                 .andReturn();
         synchroniser();
 

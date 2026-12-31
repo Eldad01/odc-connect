@@ -149,6 +149,21 @@ public class ServiceMessages {
         return new LectureReponse(conversationId, lectureDepot.dernierLu(conversationId, moi.getId()));
     }
 
+    /**
+     * « Tout marquer comme lu » (lot 14) : toutes ses conversations (privées et
+     * groupes) sont lues jusqu'au dernier message, et ses notifications de
+     * messagerie sont marquées lues. Renvoie le nombre de conversations concernées.
+     */
+    @Transactional
+    public long toutLire(Utilisateur moi) {
+        int conversations = lectureDepot.toutLire(moi.getId(), LocalDateTime.now(horloge));
+        notificationDepot.marquerConversationsLues(moi.getId());
+        // Ses non-lus et les confirmations de lecture des autres changent dans ses conversations.
+        versions.conversationsModifiees(versions.profil(moi.getId()).conversations());
+        versions.utilisateurModifie(moi.getId());
+        return conversations;
+    }
+
     /** Messages épinglés d'une conversation (membres seulement). */
     @Transactional(readOnly = true)
     public List<MessageConversationReponse> epingles(Utilisateur moi, Long conversationId) {

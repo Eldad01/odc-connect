@@ -32,6 +32,8 @@ import com.odc.backend.dto.OffreRequete;
 import com.odc.backend.dto.OffreResumeReponse;
 import com.odc.backend.entite.StatutOffre;
 import com.odc.backend.entite.TypeOffre;
+import com.odc.backend.entite.TriOffres;
+import com.odc.backend.dto.CompteursOffresReponse;
 import com.odc.backend.service.ServiceOffre;
 
 import jakarta.validation.Valid;
@@ -50,7 +52,10 @@ public class ControleurOffre {
         this.serviceOffre = serviceOffre;
     }
 
-    /** Liste paginée, filtrable par formation, mot-clé, statut (ADMIN), mes formations et type d'offre. */
+    /**
+     * Liste paginée, filtrable par formation, mot-clé, statut (ADMIN), mes formations
+     * et type d'offre ; tri RECENTES (par défaut) ou DATE_LIMITE.
+     */
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     public Page<OffreResumeReponse> lister(Principal principal,
@@ -59,8 +64,21 @@ public class ControleurOffre {
             @RequestParam(required = false) StatutOffre statut,
             @RequestParam(defaultValue = "false") boolean mesFormations,
             @RequestParam(required = false) TypeOffre type,
+            @RequestParam(required = false) TriOffres tri,
             Pageable pageable) {
-        return serviceOffre.lister(principal, formation, motCle, statut, mesFormations, type, pageable);
+        return serviceOffre.lister(principal, formation, motCle, statut, mesFormations, type,
+                tri == null ? TriOffres.RECENTES : tri, pageable);
+    }
+
+    /** Nombre d'offres par type, avec les mêmes filtres que la liste (« Toutes 24 · Stages 9… »). */
+    @GetMapping("/compteurs")
+    @PreAuthorize("isAuthenticated()")
+    public CompteursOffresReponse compteurs(Principal principal,
+            @RequestParam(required = false) Long formation,
+            @RequestParam(required = false) String motCle,
+            @RequestParam(required = false) StatutOffre statut,
+            @RequestParam(defaultValue = "false") boolean mesFormations) {
+        return serviceOffre.compteurs(principal, formation, motCle, statut, mesFormations);
     }
 
     /** Détail complet d'une offre, avec incrément du compteur de consultations. */

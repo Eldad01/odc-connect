@@ -72,9 +72,24 @@ Liste paginée, la plus récente d'abord. Chaque élément contient `id`, `titre
 | `motCle` | recherche dans le titre, l'organisation et la description (100 caractères au plus) |
 | `mesFormations=true` | seulement les offres de mes formations validées (participant) |
 | `statut` | ADMIN seulement : `ACTIVE`, `CLOTUREE` ou `EXPIREE` |
+| `tri` | (lot 14) `RECENTES` (par défaut : la plus récente d'abord) ou `DATE_LIMITE` (la date limite la plus proche d'abord, les offres sans date limite à la fin) ; une autre valeur répond 400 |
 | `page`, `size` | pagination ; le prototype affiche 6 offres par page : `?size=6` (100 au plus) |
 
-Tous les filtres se combinent, par exemple `GET /offres?type=EMPLOI&formation=2&size=6`.
+Tous les filtres se combinent, par exemple `GET /offres?type=EMPLOI&formation=2&tri=DATE_LIMITE&size=6`.
+
+## GET /offres/compteurs (lot 14)
+
+Rôle : tout utilisateur connecté. Nombre d'offres par type, pour les onglets « Toutes 24 · Stages 9 · Emplois 7… ».
+Mêmes paramètres et mêmes droits que la liste, sauf `type`, `tri` et la pagination : `formation`, `motCle`,
+`mesFormations=true` (participant) et `statut` (ADMIN seulement, sinon 403). `tous` est toujours égal au
+`totalElements` de `GET /offres` avec les mêmes filtres. Mis en cache comme la liste (30 s au plus, vidé à chaque
+publication ou modification d'offre).
+
+Réponse **200** :
+
+```json
+{ "tous": 24, "stage": 9, "emploi": 7, "formation": 6, "autre": 2 }
+```
 
 ## POST /offres (ADMIN)
 

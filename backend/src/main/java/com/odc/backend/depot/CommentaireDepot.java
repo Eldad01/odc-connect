@@ -30,6 +30,23 @@ public interface CommentaireDepot extends JpaRepository<Commentaire, Long> {
                     + "and c.parent is null")
     Page<Commentaire> principaux(@Param("publicationId") Long publicationId, Pageable pageable);
 
+    /** Commentaires principaux d'une publication, le plus ancien d'abord (tri ANCIENS). */
+    @EntityGraph(attributePaths = "auteur")
+    @Query(value = "select c from Commentaire c where c.publication.id = :publicationId and c.parent is null "
+            + "order by c.dateCreation asc, c.id asc",
+            countQuery = "select count(c) from Commentaire c where c.publication.id = :publicationId "
+                    + "and c.parent is null")
+    Page<Commentaire> principauxAnciens(@Param("publicationId") Long publicationId, Pageable pageable);
+
+    /** Commentaires principaux, le plus de « j'aime » d'abord, puis le plus récent (tri POPULAIRES). */
+    @EntityGraph(attributePaths = "auteur")
+    @Query(value = "select c from Commentaire c where c.publication.id = :publicationId and c.parent is null "
+            + "order by (select count(r) from ReactionCommentaire r where r.id.commentaireId = c.id) desc, "
+            + "c.dateCreation desc, c.id desc",
+            countQuery = "select count(c) from Commentaire c where c.publication.id = :publicationId "
+                    + "and c.parent is null")
+    Page<Commentaire> principauxPopulaires(@Param("publicationId") Long publicationId, Pageable pageable);
+
     /** Réponses d'un commentaire, la plus récente d'abord. */
     @EntityGraph(attributePaths = "auteur")
     @Query(value = "select c from Commentaire c where c.parent.id = :parentId order by c.dateCreation desc, c.id desc",
@@ -41,6 +58,15 @@ public interface CommentaireDepot extends JpaRepository<Commentaire, Long> {
             + "ORDER BY c.date_creation DESC, c.id DESC) AS rang FROM commentaire c "
             + "WHERE c.parent_id IN (:parentIds)) r WHERE r.rang <= 3", nativeQuery = true)
     List<Long> dernieresReponses(@Param("parentIds") Collection<Long> parentIds);
+
+    /**
+     * Identifiant du commentaire le plus récent (non supprimé, principal ou réponse)
+     * de chacune de ces publications, en une requête (dernier commentaire du fil).
+     */
+    @Query(value = "SELECT DISTINCT ON (c.publication_id) c.id FROM commentaire c "
+            + "WHERE c.publication_id IN (:publicationIds) AND c.supprime_le IS NULL "
+            + "ORDER BY c.publication_id, c.date_creation DESC, c.id DESC", nativeQuery = true)
+    List<Long> derniersParPublication(@Param("publicationIds") Collection<Long> publicationIds);
 
     @EntityGraph(attributePaths = "auteur")
     @Query("select c from Commentaire c where c.id in :ids order by c.dateCreation desc, c.id desc")

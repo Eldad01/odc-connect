@@ -64,6 +64,11 @@ public interface PublicationDepot extends JpaRepository<Publication, Long> {
     Page<Publication> contributions(@Param("auteurId") Long auteurId, @Param("utilisateurId") Long utilisateurId,
             @Param("admin") boolean admin, Pageable pageable);
 
+    /** Nombre de publications d'un membre visibles par cet utilisateur (profil public). */
+    @Query("select count(p) from Publication p left join p.groupe g where p.auteur.id = :auteurId and" + VISIBLE)
+    long compterContributions(@Param("auteurId") Long auteurId, @Param("utilisateurId") Long utilisateurId,
+            @Param("admin") boolean admin);
+
     /** Mes publications enregistrées que je vois encore, la dernière enregistrée d'abord. */
     @EntityGraph(attributePaths = { "auteur", "categorie", "groupe" })
     @Query(value = "select p from Publication p left join p.groupe g, PublicationEnregistree e "

@@ -58,7 +58,12 @@ Vidéo et fichier : plus tard.
   "dateCreation": "2026-12-30T10:15:00",
   "dateModification": null,
   "sondage": null,
-  "mentions": [ { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" } ]
+  "mentions": [ { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" } ],
+  "dernierCommentaire": {
+    "id": 81, "auteur": { "id": 9, "nom": "Sawadogo", "prenom": "Moussa" },
+    "extrait": "Regarde la documentation officielle, la partie sur computed…",
+    "dateCreation": "2026-12-30T11:02:00"
+  }
 }
 ```
 
@@ -67,6 +72,7 @@ Vidéo et fichier : plus tard.
 - **`image`, `lien` et `sondage`** : un seul des trois est rempli.
 - **`nombreCommentaires`** : compte les commentaires et leurs réponses. Un commentaire gardé « supprimé » ne compte pas, mais ses réponses, si.
 - **`mentions`** : les personnes mentionnées, sans e-mail.
+- **`dernierCommentaire`** (lot 14) : le commentaire le plus récent (principal ou réponse), pour l'afficher sous la publication dans le fil : auteur sans e-mail, `extrait` de 150 caractères au plus (terminé par « … » s'il est coupé), date. Un commentaire gardé « supprimé » n'est jamais choisi. `null` s'il n'y a aucun commentaire. Chargé en deux requêtes pour toute la page.
 
 ## Lecture
 
@@ -265,7 +271,7 @@ une réponse à une réponse est rangée sous le commentaire principal.
 
 | Route | Effet |
 |---|---|
-| `GET /publications/{id}/commentaires?page=&size=` | commentaires principaux, le plus récent d'abord, avec leurs 3 dernières réponses |
+| `GET /publications/{id}/commentaires?tri=&page=&size=` | commentaires principaux avec leurs 3 dernières réponses ; (lot 14) `tri` : `RECENTS` (par défaut, le plus récent d'abord), `ANCIENS` (le plus ancien d'abord) ou `POPULAIRES` (le plus de « j'aime » d'abord, puis le plus récent) ; une autre valeur répond 400. Les réponses restent les plus récentes d'abord |
 | `GET /commentaires/{id}/reponses?page=&size=` | toutes les réponses d'un commentaire, la plus récente d'abord |
 | `POST /publications/{id}/commentaires` | `{ "texte": "…", "parentId": 81, "mentions": [7] }` ; **201** |
 | `DELETE /commentaires/{id}` | **204** ; l'auteur, l'administrateur, ou un MODERATEUR, FORMATEUR ou FORMATEUR_REFERENT du groupe (403 sinon) |

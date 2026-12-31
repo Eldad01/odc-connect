@@ -3,6 +3,7 @@ package com.odc.backend.service;
 import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,10 +32,12 @@ import com.odc.backend.depot.PublicationDepot.NombreParCategorie;
 import com.odc.backend.depot.PublicationEnregistreeDepot;
 import com.odc.backend.depot.ReactionPublicationDepot;
 import com.odc.backend.depot.ReactionPublicationDepot.NombreParPublication;
+import com.odc.backend.convertisseur.PersonneConvertisseur;
 import com.odc.backend.dto.AuteurReponse;
 import com.odc.backend.dto.CategoriePublicationReponse;
 import com.odc.backend.dto.CompteursPublicationsReponse;
 import com.odc.backend.dto.ContributionsReponse;
+import com.odc.backend.dto.DernierCommentaireReponse;
 import com.odc.backend.dto.GroupeCourtReponse;
 import com.odc.backend.dto.ImagePublicationReponse;
 import com.odc.backend.dto.PersonneReponse;
@@ -43,6 +46,7 @@ import com.odc.backend.dto.PublicationRequete;
 import com.odc.backend.dto.ReactionReponse;
 import com.odc.backend.dto.SondageReponse;
 import com.odc.backend.entite.CategoriePublication;
+import com.odc.backend.entite.Commentaire;
 import com.odc.backend.entite.Groupe;
 import com.odc.backend.entite.MembreGroupe;
 import com.odc.backend.entite.MembreGroupeId;
@@ -73,6 +77,8 @@ public class ServicePublications {
 
     static final String PUBLICATION_INTROUVABLE = "Publication introuvable.";
     static final int LONGUEUR_EXTRAIT = 300;
+    /** Longueur de l'extrait du dernier commentaire affiché dans le fil. */
+    static final int LONGUEUR_EXTRAIT_COMMENTAIRE = 150;
     static final int LIMITE_CONTRIBUTIONS_MAX = 10;
 
     /** Rôles de groupe qui peuvent supprimer les publications des autres membres. */
@@ -400,6 +406,7 @@ public class ServicePublications {
         Map<Long, Long> commentaires = commentaireDepot.compterParPublication(ids).stream()
                 .collect(Collectors.toMap(CommentaireDepot.NombreParCle::getCle, CommentaireDepot.NombreParCle::getNombre));
         Map<Long, List<PersonneReponse>> mentions = serviceMentions.dansPublications(ids);
+        Map<Long, DernierCommentaireReponse> derniersCommentaires = derniersCommentaires(ids);
         Map<Long, SondageReponse> sondages = serviceSondages.reponses(moi, publications);
         Set<Long> groupeIds = publications.stream().filter(p -> p.getGroupe() != null)
                 .map(p -> p.getGroupe().getId()).collect(Collectors.toSet());
@@ -433,8 +440,27 @@ public class ServicePublications {
                     mesSignets.contains(publication.getId()), auteur.getId().equals(moi.getId()),
                     peutSupprimer(moi, publication, monRole), publication.getDateCreation(),
                     publication.getDateModification(), sondages.get(publication.getId()),
-                    mentions.getOrDefault(publication.getId(), List.of()));
+                    mentions.getOrDefault(publication.getId(), List.of()),
+                    derniersCommentaires.get(publication.getId()));
         }).toList();
+    }
+
+    /** Dernier commentaire de chaque publication, en deux requêtes pour toute la page. */
+    private Map<Long, DernierCommentaireReponse> derniersCommentaires(List<Long> publicationIds) {
+        List<Long> ids = commentaireDepot.derniersParPublication(publicationIds);
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, DernierCommentaireReponse> resultat = new HashMap<>();
+        for (Commentaire commentaire : commentaireDepot.avecAuteur(ids)) {
+            String texte = commentaire.getTexte();
+            String extrait = texte.length() <= LONGUEUR_EXTRAIT_COMMENTAIRE ? texte
+                    : texte.substring(0, LONGUEUR_EXTRAIT_COMMENTAIRE - 1).strip() + "…";
+            resultat.put(commentaire.getPublication().getId(), new DernierCommentaireReponse(commentaire.getId(),
+                    PersonneConvertisseur.versReponse(commentaire.getAuteur()), extrait,
+                    commentaire.getDateCreation()));
+        }
+        return resultat;
     }
 
     /** ETag de l'image : son nom aléatoire sur le disque, qui change à chaque nouvelle image. */

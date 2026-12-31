@@ -14,11 +14,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.odc.backend.dto.CommentaireReponse;
 import com.odc.backend.dto.CommentaireRequete;
 import com.odc.backend.dto.ReactionReponse;
+import com.odc.backend.entite.TriCommentaires;
 import com.odc.backend.service.ServiceCommentaires;
 import com.odc.backend.service.ServiceUtilisateurConnecte;
 
@@ -37,12 +39,17 @@ public class ControleurCommentaires {
         this.utilisateurConnecte = utilisateurConnecte;
     }
 
-    /** Commentaires principaux, le plus récent d'abord, avec leurs 3 dernières réponses. */
+    /**
+     * Commentaires principaux avec leurs 3 dernières réponses ; tri RECENTS (par
+     * défaut), ANCIENS ou POPULAIRES (le plus de « j'aime » d'abord).
+     */
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/publications/{id}/commentaires")
     public Page<CommentaireReponse> lister(Principal principal, @PathVariable Long id,
+            @RequestParam(required = false) TriCommentaires tri,
             @PageableDefault(size = 20) Pageable pageable) {
-        return serviceCommentaires.lister(utilisateurConnecte.actif(principal), id, pageable);
+        return serviceCommentaires.lister(utilisateurConnecte.actif(principal), id,
+                tri == null ? TriCommentaires.RECENTS : tri, pageable);
     }
 
     @PreAuthorize("isAuthenticated()")

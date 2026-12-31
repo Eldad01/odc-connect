@@ -319,7 +319,10 @@ Renvoie les mêmes informations que la liste, plus :
 - `membreDepuis` : la date de création du compte ;
 - `relation` : la relation avec l'utilisateur connecté ;
 - `bio`, `ville`, `pays` : le profil rempli par le membre (`null` s'il ne l'a pas rempli) ;
-- `groupesCommuns` : les groupes (promotions) dont nous sommes tous les deux membres, avec le `role` de **l'autre** personne dans chacun (`MEMBRE`, `MODERATEUR`, `FORMATEUR`, `FORMATEUR_REFERENT` ou `INTERVENANT`), triés par intitulé. Liste vide s'il n'y en a aucun, et sur son propre profil (`relation` = `MOI`).
+- `groupesCommuns` : les groupes (promotions) dont nous sommes tous les deux membres, avec le `role` de **l'autre** personne dans chacun (`MEMBRE`, `MODERATEUR`, `FORMATEUR`, `FORMATEUR_REFERENT` ou `INTERVENANT`), triés par intitulé, et (lot 14) `nombreMembres`, le nombre de membres au compte actif du groupe. Liste vide s'il n'y en a aucun, et sur son propre profil (`relation` = `MOI`) ;
+- (lot 14) `roleAffiche` et `libelleRole` : le rôle affiché, avec la même règle que l'annuaire (Administrateur, sinon le plus haut rôle dans ses groupes, sinon Participant) ;
+- (lot 14) `nombreContributions` : le nombre de ses publications que **l'utilisateur connecté** peut voir (« Contributions · 12 ») ; un administrateur les voit toutes ;
+- (lot 14) `nombreGroupes` : le nombre de groupes dont le membre fait partie.
 
 Le téléphone n'apparaît jamais ici (ni dans aucune réponse vue par un autre membre).
 
@@ -345,8 +348,10 @@ Réponse **200** :
   "bio": "Formateur Java, passionné de data.",
   "ville": "Ouagadougou", "pays": "Burkina Faso",
   "groupesCommuns": [
-    { "id": 4, "intitule": "Full Stack 2026", "role": "FORMATEUR_REFERENT" }
-  ]
+    { "id": 4, "intitule": "Full Stack 2026", "role": "FORMATEUR_REFERENT", "nombreMembres": 32 }
+  ],
+  "roleAffiche": "FORMATEUR_REFERENT", "libelleRole": "Formateur référent",
+  "nombreContributions": 12, "nombreGroupes": 2
 }
 ```
 
@@ -510,14 +515,14 @@ Réponse **200** (page) :
       "autre": null, "enLigne": null,
       "formationId": 2, "nombreMembres": 25, "nombreEnLigne": 4,
       "extrait": "Bienvenue à tous !", "dateDernierMessage": "2026-12-24T10:25:00",
-      "nonLus": 2
+      "nonLus": 2, "roleAffiche": null, "libelleRole": null
     },
     {
       "id": 12, "type": "PRIVEE", "titre": "Ben Sawadogo",
       "autre": { "id": 9, "nom": "Sawadogo", "prenom": "Ben" }, "enLigne": true,
       "formationId": null, "nombreMembres": null, "nombreEnLigne": null,
       "extrait": "À demain", "dateDernierMessage": "2026-12-24T09:58:12",
-      "nonLus": 0
+      "nonLus": 0, "roleAffiche": "MODERATEUR", "libelleRole": "Modérateur"
     }
   ],
   "totalElements": 2, "size": 20, "number": 0
@@ -526,6 +531,7 @@ Réponse **200** (page) :
 
 - `extrait` fait au plus 100 caractères. Il vaut « Ce message a été supprimé » si le dernier message a été supprimé, et `null` s'il n'y a encore aucun message.
 - `nonLus` compte les messages des autres, non supprimés, envoyés après la dernière lecture de l'utilisateur.
+- (lot 14) `roleAffiche` et `libelleRole` : pour une conversation privée, le rôle affiché de l'autre personne (même règle que l'annuaire : `ADMINISTRATEUR`, `FORMATEUR_REFERENT`, `FORMATEUR`, `MODERATEUR`, `INTERVENANT` ou `PARTICIPANT`) ; `null` pour un groupe.
 
 ### GET /messagerie/etat
 
@@ -649,6 +655,20 @@ Réponse **200** :
 ```
 
 Erreur : **404** si la conversation est inaccessible, ou si le message n'appartient pas à cette conversation.
+
+### POST /messagerie/tout-lire (lot 14)
+
+Rôle : tout utilisateur connecté. Sans corps.
+
+- Toutes ses conversations (privées et groupes dont il est membre) sont lues jusqu'à leur dernier message, en une seule requête ; la position ne recule jamais.
+- Ses notifications de messagerie (`NOUVEAU_MESSAGE`) passent à lues.
+- Le badge (`GET /messagerie/non-lus` et `GET /messagerie/etat`) passe à 0, et la version de `/messagerie/etat` change.
+
+Réponse **200** : le nombre de conversations dont la lecture a avancé (0 si tout était déjà lu).
+
+```json
+{ "nombre": 3 }
+```
 
 ### GET /messagerie/conversations/{id}/epingles
 

@@ -300,6 +300,14 @@ public class ServiceEvenements {
         Map<Long, Long> inscrits = inscriptionDepot.compter(ids).stream()
                 .collect(Collectors.toMap(NombreInscrits::getEvenementId, NombreInscrits::getNombre));
         Set<Long> mesInscriptions = new HashSet<>(inscriptionDepot.mesInscriptions(moi.getId(), ids));
+        // Rôle des organisateurs dans le groupe de leur événement, en une requête pour toute la liste
+        Set<MembreGroupeId> cles = liste.stream().filter(evenement -> evenement.getGroupe() != null)
+                .map(evenement -> new MembreGroupeId(evenement.getGroupe().getId(),
+                        evenement.getOrganisateur().getId()))
+                .collect(Collectors.toSet());
+        Map<MembreGroupeId, RoleGroupe> roles = cles.isEmpty() ? Map.of()
+                : membreGroupeDepot.findAllById(cles).stream()
+                        .collect(Collectors.toMap(MembreGroupe::getId, MembreGroupe::getRole));
         LocalDateTime maintenant = maintenant();
         return liste.stream().map(evenement -> {
             long nombre = inscrits.getOrDefault(evenement.getId(), 0L);
@@ -308,7 +316,10 @@ public class ServiceEvenements {
             return new EvenementReponse(evenement.getId(), evenement.getTitre(), evenement.getType(),
                     evenement.getFormat(), evenement.getDebut(), evenement.getFin(), evenement.getLieu(),
                     groupe(evenement), nombre, restantes, complet, evenement.estEnCours(maintenant),
-                    !evenement.aCommence(maintenant) && !complet, mesInscriptions.contains(evenement.getId()));
+                    !evenement.aCommence(maintenant) && !complet, mesInscriptions.contains(evenement.getId()),
+                    organisateur(evenement, evenement.getGroupe() == null ? null
+                            : roles.get(new MembreGroupeId(evenement.getGroupe().getId(),
+                                    evenement.getOrganisateur().getId()))));
         }).toList();
     }
 
@@ -338,6 +349,11 @@ public class ServiceEvenements {
                 : membreGroupeDepot.findById(new MembreGroupeId(evenement.getGroupe().getId(), organisateur.getId()))
                         .map(MembreGroupe::getRole)
                         .orElse(null);
+        return organisateur(evenement, roleGroupe);
+    }
+
+    private static OrganisateurReponse organisateur(Evenement evenement, RoleGroupe roleGroupe) {
+        Utilisateur organisateur = evenement.getOrganisateur();
         return new OrganisateurReponse(organisateur.getId(), organisateur.getNom(), organisateur.getPrenom(),
                 organisateur.getRole(), roleGroupe);
     }

@@ -113,4 +113,12 @@ public interface NotificationDepot extends JpaRepository<Notification, Long> {
             """)
     int marquerConversationLue(@Param("utilisateurId") Long utilisateurId,
             @Param("conversationId") Long conversationId);
+
+    /** Marque lues toutes ses notifications de messagerie (« tout marquer comme lu », lot 14). */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Notification n set n.lue = true
+            where n.participant.id = :utilisateurId and n.conversation is not null and n.lue = false
+            """)
+    int marquerConversationsLues(@Param("utilisateurId") Long utilisateurId);
 }

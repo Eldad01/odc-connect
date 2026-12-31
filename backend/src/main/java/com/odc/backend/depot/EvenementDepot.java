@@ -27,14 +27,16 @@ public interface EvenementDepot extends JpaRepository<Evenement, Long> {
     String FILTRE_GROUPE = " and (:groupeId is null or g.id = :groupeId) ";
 
     /** Événements visibles qui touchent la période [debut, fin[, par date de début. */
-    @Query("select e from Evenement e left join fetch e.groupe g where" + VISIBLE + FILTRE_GROUPE
+    @Query("select e from Evenement e left join fetch e.groupe g join fetch e.organisateur org where"
+            + VISIBLE + FILTRE_GROUPE
             + "and e.debut < :fin and e.fin > :debut order by e.debut, e.id")
     List<Evenement> duMois(@Param("utilisateurId") Long utilisateurId, @Param("admin") boolean admin,
             @Param("groupeId") Long groupeId, @Param("debut") LocalDateTime debut,
             @Param("fin") LocalDateTime fin, Limit limite);
 
     /** Événements visibles pas encore finis, le plus proche d'abord. */
-    @Query("select e from Evenement e left join fetch e.groupe g where" + VISIBLE + FILTRE_GROUPE
+    @Query("select e from Evenement e left join fetch e.groupe g join fetch e.organisateur org where"
+            + VISIBLE + FILTRE_GROUPE
             + "and e.fin > :maintenant order by e.debut, e.id")
     List<Evenement> aVenir(@Param("utilisateurId") Long utilisateurId, @Param("admin") boolean admin,
             @Param("groupeId") Long groupeId, @Param("maintenant") LocalDateTime maintenant, Limit limite);

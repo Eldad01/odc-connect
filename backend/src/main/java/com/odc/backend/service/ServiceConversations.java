@@ -25,6 +25,7 @@ import com.odc.backend.depot.MessageDepot;
 import com.odc.backend.dto.ConversationReponse;
 import com.odc.backend.entite.Conversation;
 import com.odc.backend.entite.Message;
+import com.odc.backend.entite.RoleAffiche;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.RequeteInvalideException;
@@ -170,6 +171,9 @@ public class ServiceConversations {
                         new long[] { ((Number) ligne[1]).longValue(), ((Number) ligne[2]).longValue() });
             }
         }
+        // Rôle affiché des contacts des conversations privées, en une requête groupée
+        Map<Long, RoleAffiche> roles = serviceAnnuaire.rolesAffiches(conversations.values().stream()
+                .filter(Conversation::estPrivee).map(conversation -> conversation.autre(moi.getId())).toList());
         List<ConversationReponse> resultat = new ArrayList<>();
         for (Long id : ids) {
             Conversation conversation = conversations.get(id);
@@ -178,16 +182,18 @@ public class ServiceConversations {
             long nombreNonLus = nonLus.getOrDefault(id, 0L);
             if (conversation.estPrivee()) {
                 Utilisateur autre = conversation.autre(moi.getId());
+                RoleAffiche role = roles.get(autre.getId());
                 resultat.add(new ConversationReponse(id, conversation.getType(),
                         autre.getPrenom() + " " + autre.getNom(), PersonneConvertisseur.versReponse(autre),
                         serviceActivite.estEnLigne(autre.getDerniereActivite()), null, null, null, extrait,
-                        dernier == null ? null : dernier.getDateEnvoi(), nombreNonLus));
+                        dernier == null ? null : dernier.getDateEnvoi(), nombreNonLus, role,
+                        role == null ? null : role.getLibelle()));
             } else {
                 long[] compte = membres.getOrDefault(conversation.getFormation().getId(), new long[] { 0, 0 });
                 resultat.add(new ConversationReponse(id, conversation.getType(),
                         conversation.getFormation().getIntitule(), null, null, conversation.getFormation().getId(),
                         compte[0], compte[1], extrait, dernier == null ? null : dernier.getDateEnvoi(),
-                        nombreNonLus));
+                        nombreNonLus, null, null));
             }
         }
         return resultat;

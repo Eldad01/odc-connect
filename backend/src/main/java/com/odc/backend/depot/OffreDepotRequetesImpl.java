@@ -2,6 +2,10 @@ package com.odc.backend.depot;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
@@ -12,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.entite.Offre;
 import com.odc.backend.entite.StatutOffre;
+import com.odc.backend.entite.TriOffres;
 import com.odc.backend.entite.TypeOffre;
 import com.odc.backend.exception.RequeteInvalideException;
 
@@ -45,14 +50,26 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
 
     public static String construireSqlIdentifiants(Long formationId, String motCle, StatutOffre statut,
             Long participantMesFormations, TypeOffre type) {
-        return "SELECT o.id" + construireOu(formationId, motCle, statut, participantMesFormations, type)
-                + " ORDER BY o.date_publication DESC, o.id DESC";
+        return construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations, type,
+                TriOffres.RECENTES);
+    }
+
+    /**
+     * DATE_LIMITE : la date limite la plus proche d'abord, les offres sans date
+     * limite à la fin ; à égalité, la plus récente d'abord (ordre stable).
+     */
+    public static String construireSqlIdentifiants(Long formationId, String motCle, StatutOffre statut,
+            Long participantMesFormations, TypeOffre type, TriOffres tri) {
+        String ordre = tri == TriOffres.DATE_LIMITE
+                ? " ORDER BY o.date_limite ASC NULLS LAST, o.date_publication DESC, o.id DESC"
+                : " ORDER BY o.date_publication DESC, o.id DESC";
+        return "SELECT o.id" + construireOu(formationId, motCle, statut, participantMesFormations, type) + ordre;
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<Offre> rechercher(Long formationId, String motCle, StatutOffre statut,
-            Long participantMesFormations, TypeOffre type, Pageable pageable) {
+            Long participantMesFormations, TypeOffre type, TriOffres tri, Pageable pageable) {
         long decalage = pageable.getOffset();
         if (decalage > OFFSET_MAX) {
             throw new RequeteInvalideException("Le numéro de page demandé est trop grand.");
@@ -65,7 +82,7 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
         long total = ((Number) compte.getSingleResult()).longValue();
 
         Query identifiants = entityManager.createNativeQuery(
-                construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations, type));
+                construireSqlIdentifiants(formationId, motCle, statut, participantMesFormations, type, tri));
         parametrer(identifiants, maintenant, formationId, motCle, statut, participantMesFormations, type);
         identifiants.setFirstResult((int) decalage);
         identifiants.setMaxResults(pageable.getPageSize());
@@ -76,7 +93,35 @@ public class OffreDepotRequetesImpl implements OffreDepotRequetes {
         if (ids.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, total);
         }
-        return new PageImpl<>(trouverAvecFormations(ids), pageable, total);
+        List<Offre> offres = trouverAvecFormations(ids);
+        if (tri == TriOffres.DATE_LIMITE) {
+            // trouverAvecFormations trie par date de publication : on reprend l'ordre des identifiants
+            Map<Long, Integer> rang = new HashMap<>();
+            for (int i = 0; i < ids.size(); i++) {
+                rang.put(ids.get(i), i);
+            }
+            offres = offres.stream().sorted(Comparator.comparing(offre -> rang.get(offre.getId()))).toList();
+        }
+        return new PageImpl<>(offres, pageable, total);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<TypeOffre, Long> compterParType(Long formationId, String motCle, StatutOffre statut,
+            Long participantMesFormations) {
+        Query requete = entityManager.createNativeQuery("SELECT o.type_contrat, COUNT(*)"
+                + construireOu(formationId, motCle, statut, participantMesFormations, null)
+                + " GROUP BY o.type_contrat");
+        parametrer(requete, LocalDateTime.now(), formationId, motCle, statut, participantMesFormations, null);
+        Map<TypeOffre, Long> resultat = new EnumMap<>(TypeOffre.class);
+        for (TypeOffre type : TypeOffre.values()) {
+            resultat.put(type, 0L);
+        }
+        for (Object ligne : requete.getResultList()) {
+            Object[] colonnes = (Object[]) ligne;
+            resultat.put(TypeOffre.valueOf((String) colonnes[0]), ((Number) colonnes[1]).longValue());
+        }
+        return resultat;
     }
 
     @Override

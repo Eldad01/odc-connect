@@ -51,11 +51,14 @@ et `lienVisioDisponibleApresInscription: true` permet d'afficher « le lien arri
   "complet": false,
   "enCours": false,
   "inscriptionOuverte": true,
-  "inscrit": false
+  "inscrit": false,
+  "organisateur": { "id": 3, "nom": "Kaboré", "prenom": "Paul", "role": "PARTICIPANT", "roleGroupe": "FORMATEUR_REFERENT" }
 }
 ```
 
 `type` : `ATELIER`, `WEBINAIRE`, `RENCONTRE` ou `ALUMNI`. `format` : `EN_LIGNE` ou `PRESENTIEL`.
+`organisateur` (lot 14) : comme dans le détail, sans e-mail ; `roleGroupe` est son rôle dans le groupe de
+l'événement, ou `null` (événement de toute la communauté, ou organisateur qui n'est pas membre du groupe).
 `groupe` vaut `null` pour un événement de toute la communauté.
 
 ## GET /evenements (vue calendrier)

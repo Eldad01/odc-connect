@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.odc.backend.depot.MembreDepot;
 import com.odc.backend.depot.MembreGroupeDepot;
+import com.odc.backend.depot.MembreGroupeDepot.CompteursGroupe;
+import com.odc.backend.depot.PublicationDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.FormationReponse;
 import com.odc.backend.dto.GroupeCommunReponse;
@@ -40,10 +42,12 @@ public class ServiceAnnuaire {
     private final ServiceActivite serviceActivite;
     private final ServiceRelationsMembres serviceRelations;
     private final MembreGroupeDepot membreGroupeDepot;
+    private final PublicationDepot publicationDepot;
 
     public ServiceAnnuaire(MembreDepot membreDepot, UtilisateurDepot utilisateurDepot,
             ServiceActivite serviceActivite, ServiceRelationsMembres serviceRelations,
-            MembreGroupeDepot membreGroupeDepot) {
+            MembreGroupeDepot membreGroupeDepot, PublicationDepot publicationDepot) {
+        this.publicationDepot = publicationDepot;
         this.membreDepot = membreDepot;
         this.utilisateurDepot = utilisateurDepot;
         this.serviceActivite = serviceActivite;
@@ -96,6 +100,22 @@ public class ServiceAnnuaire {
         return new CompteursMembresReponse(c[0], c[1], c[2], c[3], c[4]);
     }
 
+    /** Rôle affiché de ces personnes, en une requête groupée (contacts de la messagerie, lot 14). */
+    @Transactional(readOnly = true)
+    public Map<Long, RoleAffiche> rolesAffiches(List<Utilisateur> personnes) {
+        if (personnes.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<MembreGroupe>> adhesions = membreGroupeDepot
+                .adhesionsDe(personnes.stream().map(Utilisateur::getId).distinct().toList()).stream()
+                .collect(Collectors.groupingBy(m -> m.getId().getUtilisateurId()));
+        Map<Long, RoleAffiche> resultat = new HashMap<>();
+        for (Utilisateur personne : personnes) {
+            resultat.put(personne.getId(), roleAffiche(personne, adhesions.getOrDefault(personne.getId(), List.of())));
+        }
+        return resultat;
+    }
+
     /**
      * Administrateur pour un compte ADMIN ; sinon le plus haut rôle dans ses
      * groupes (Formateur référent, Formateur, Modérateur, Intervenant) ; sinon
@@ -115,11 +135,17 @@ public class ServiceAnnuaire {
         Utilisateur membre = membreActif(id);
         List<FormationReponse> formations = formationsValidees(List.of(membre.getId()))
                 .getOrDefault(membre.getId(), List.of());
+        // Lot 14 : rôle affiché, contributions que je vois, nombre de groupes du membre
+        List<MembreGroupe> siennes = membreGroupeDepot.adhesionsDe(List.of(membre.getId()));
+        RoleAffiche roleAffiche = roleAffiche(membre, siennes);
+        long contributions = publicationDepot.compterContributions(membre.getId(), moi.getId(),
+                moi.getRole() == Role.ADMIN);
         return new MembreDetailReponse(membre.getId(), membre.getNom(), membre.getPrenom(), membre.getRole(),
                 formations, serviceActivite.estEnLigne(membre.getDerniereActivite()),
                 serviceActivite.inactifDepuis(membre.getDerniereActivite()),
                 membre.getDateCreation(), serviceRelations.relation(moi, membre),
-                membre.getBio(), membre.getVille(), membre.getPays(), groupesCommuns(moi, membre));
+                membre.getBio(), membre.getVille(), membre.getPays(), groupesCommuns(moi, membre),
+                roleAffiche, roleAffiche.getLibelle(), contributions, siennes.size());
     }
 
     /**
@@ -130,9 +156,18 @@ public class ServiceAnnuaire {
         if (moi.getId().equals(membre.getId())) {
             return List.of();
         }
-        return membreGroupeDepot.enCommun(moi.getId(), membre.getId()).stream()
+        List<MembreGroupe> communs = membreGroupeDepot.enCommun(moi.getId(), membre.getId());
+        if (communs.isEmpty()) {
+            return List.of();
+        }
+        // Nombre de membres actifs de chaque groupe commun, en une requête groupée
+        Map<Long, Long> nombres = membreGroupeDepot
+                .compter(communs.stream().map(m -> m.getGroupe().getId()).toList(), serviceActivite.seuilEnLigne())
+                .stream().collect(Collectors.toMap(CompteursGroupe::getGroupeId, CompteursGroupe::getNombreMembres));
+        return communs.stream()
                 .map(adhesion -> new GroupeCommunReponse(adhesion.getGroupe().getId(),
-                        adhesion.getGroupe().getIntitule(), adhesion.getRole()))
+                        adhesion.getGroupe().getIntitule(), adhesion.getRole(),
+                        nombres.getOrDefault(adhesion.getGroupe().getId(), 0L)))
                 .toList();
     }
 

@@ -27,7 +27,8 @@ Toutes les erreurs suivent le format commun : `{ "date", "code", "message", "cha
    le statut de formation, l'e-mail imposé s'il y en a un, et « expire dans 23 h 12 min ».
    Si le lien n'est plus valable, elle affiche le message reçu (410) au lieu du formulaire.
 4. **La personne remplit le formulaire** (D13 / M13) : `POST /invitations/inscription`.
-5. **Le compte est créé et connecté** : même réponse et même cookie que `POST /auth/connexion`.
+5. **Le compte est créé et connecté** : même réponse que `POST /auth/connexion`, avec une session courte
+   (lot 14) : comme une connexion avec « Se souvenir de moi » décoché (voir `docs/api-authentification.md`).
    Le frontend range le jeton d'accès et va à l'accueil.
 
 Une personne **qui a déjà un compte** se connecte, puis rejoint le groupe : `POST /invitations/rejoindre { jeton }`.
@@ -177,7 +178,9 @@ Pour « expire dans 23 h 12 min », le frontend calcule à partir de `secondesRe
 Si le lien impose une adresse et que `email` est différent : **400** « Ce lien d'invitation est réservé à une autre
 adresse e-mail. »
 
-Réponse **201** : la même que `POST /auth/connexion`, avec le cookie `jeton_renouvellement` :
+Réponse **201** : la même que `POST /auth/connexion`, avec le cookie `jeton_renouvellement`. Depuis le lot 14,
+c'est un cookie de session (sans `Max-Age`) et la session dure 12 heures au plus, comme une connexion avec
+`seSouvenirDeMoi: false` :
 
 ```json
 {
