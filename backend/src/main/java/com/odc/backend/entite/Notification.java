@@ -40,7 +40,7 @@ public class Notification {
     private Offre offre;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "type", nullable = false, length = 20)
+    @Column(name = "type", nullable = false, length = 30)
     private TypeNotification type;
 
     @Column(name = "date_envoi", nullable = false)
@@ -58,6 +58,31 @@ public class Notification {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conversation_id")
     private Conversation conversation;
+
+    /** V15 : groupe, publication, commentaire, événement ou signalement concernés. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "groupe_id")
+    private Groupe groupe;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "publication_id")
+    private Publication publication;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "commentaire_id")
+    private Commentaire commentaire;
+
+    /** Vide une fois l'événement supprimé (EVENEMENT_ANNULE) : le titre reste dans « titre ». */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "evenement_id")
+    private Evenement evenement;
+
+    @Column(name = "signalement_id")
+    private Long signalementId;
+
+    /** Copie du titre de l'événement, gardée même après sa suppression. */
+    @Column(name = "titre", length = 200)
+    private String titre;
 
     protected Notification() {
         // constructeur exigé par JPA
@@ -139,5 +164,29 @@ public class Notification {
 
     public Conversation getConversation() {
         return conversation;
+    }
+
+    public Groupe getGroupe() {
+        return groupe;
+    }
+
+    public Publication getPublication() {
+        return publication;
+    }
+
+    public Commentaire getCommentaire() {
+        return commentaire;
+    }
+
+    public Evenement getEvenement() {
+        return evenement;
+    }
+
+    public Long getSignalementId() {
+        return signalementId;
+    }
+
+    public String getTitre() {
+        return titre;
     }
 }

@@ -104,7 +104,7 @@ public class ControleurEvenements {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> supprimer(Principal principal, @PathVariable Long id) {
         utilisateurConnecte.administrateurActif(principal);
-        serviceEvenements.supprimer(id);
+        serviceEvenements.supprimer(utilisateurConnecte.administrateurActif(principal), id);
         return ResponseEntity.noContent().build();
     }
 }

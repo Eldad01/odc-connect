@@ -108,6 +108,12 @@ public class VersionsMessagerie {
         apresValidation(() -> ids.forEach(this::conversationModifieeMaintenant));
     }
 
+    /** Les notifications de ces utilisateurs ont changé (insertion groupée en SQL). */
+    public void utilisateursModifies(Collection<Long> utilisateurIds) {
+        Set<Long> ids = Set.copyOf(utilisateurIds);
+        apresValidation(() -> ids.forEach(this::utilisateurModifieMaintenant));
+    }
+
     /** Ses notifications ont changé (par exemple toutes marquées lues). */
     public void utilisateurModifie(Long utilisateurId) {
         apresValidation(() -> utilisateurModifieMaintenant(utilisateurId));

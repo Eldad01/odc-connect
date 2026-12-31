@@ -3,6 +3,7 @@ package com.odc.backend.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -35,16 +36,18 @@ public class ServiceSignalements {
     private final ServiceConversations serviceConversations;
     private final ServiceAnnuaire serviceAnnuaire;
     private final Clock horloge;
+    private final ApplicationEventPublisher evenements;
 
     public ServiceSignalements(SignalementDepot signalementDepot, MessageDepot messageDepot,
             UtilisateurDepot utilisateurDepot, ServiceConversations serviceConversations,
-            ServiceAnnuaire serviceAnnuaire, Clock horloge) {
+            ServiceAnnuaire serviceAnnuaire, Clock horloge, ApplicationEventPublisher evenements) {
         this.signalementDepot = signalementDepot;
         this.messageDepot = messageDepot;
         this.utilisateurDepot = utilisateurDepot;
         this.serviceConversations = serviceConversations;
         this.serviceAnnuaire = serviceAnnuaire;
         this.horloge = horloge;
+        this.evenements = evenements;
     }
 
     /**
@@ -117,6 +120,8 @@ public class ServiceSignalements {
             signalement.getMessage().setEpingle(false);
         }
         signalement.traiter(moderateur, maintenant);
+        evenements.publishEvent(new SignalementTraite(signalement.getId(), signalement.getAuteur().getId(),
+                admin.getId()));
         return SignalementConvertisseur.versReponse(signalement);
     }
 

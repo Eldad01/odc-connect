@@ -67,43 +67,148 @@ Les messages d'une conversation ne sont pas paginés de cette façon : ils sont 
 
 ## 1. Notifications
 
-Les notifications d'offres et celles de la messagerie sont réunies ici, avec leur état lu ou non lu. L'ancien `GET /moi/notifications` ne change pas : il renvoie toujours seulement les notifications d'offres.
+Les notifications d'offres, de la messagerie et de la communauté (commentaires, mentions, événements, publications,
+signalements) sont réunies ici, avec leur état lu ou non lu. L'ancien `GET /moi/notifications` ne change pas : il
+renvoie toujours seulement les notifications d'offres.
 
-Types possibles :
+### Les types et le texte à afficher
 
-| Type | Contenu |
+`personne` est l'acteur : la personne qui a écrit, mentionné, organisé ou traité (id, nom, prénom, **jamais
+l'e-mail**). Les champs sans objet valent `null`.
+
+| Type | Quand | Texte à afficher (exemple) | Champs utiles | Écran à ouvrir |
+|---|---|---|---|---|
+| `NOUVELLE_OFFRE` | offre publiée pour une de mes formations | « Nouvelle offre : Stage développeur Java » | `offreId`, `titreOffre` | détail de l'offre |
+| `RAPPEL` | 24 h avant la date limite d'une offre | « Plus que 24 h pour postuler : … » | `offreId`, `titreOffre` | détail de l'offre |
+| `NOUVEAU_MESSAGE` | message privé (une seule non lue par conversation) | « Awa vous a écrit » | `personne`, `conversationId` | la conversation |
+| `DEMANDE_CONTACT` | demande de contact reçue | « Awa souhaite échanger avec vous » | `personne` | onglet Demandes |
+| `DEMANDE_ACCEPTEE` | ma demande est acceptée | « Awa a accepté votre demande » | `personne` | la conversation |
+| `COMMENTAIRE` | commentaire sur ma publication, ou réponse à mon commentaire | « Moussa a commenté : « Qui connaît Angular ? » » | `personne`, `publication`, `commentaire`, `groupe` | la publication |
+| `MENTION` | on m'a mentionné (publication ou commentaire) | « Moussa vous a mentionné dans Full Stack 2026 » | `personne`, `publication`, `commentaire` (null pour une publication), `groupe` | la publication |
+| `NOUVELLE_PUBLICATION` | publication dans un de mes groupes, ou annonce de l'ODC | « Nouvelle publication de Moussa dans Full Stack 2026 » | `personne`, `publication`, `groupe` (null : toute la communauté) | la publication |
+| `NOUVEL_EVENEMENT` | événement que je peux voir | « L'atelier « Atelier Angular » est ouvert aux inscriptions » | `evenement`, `groupe`, `personne` (organisateur) | l'événement |
+| `INSCRIPTION_EVENEMENT` | mon inscription est confirmée | « Inscription confirmée : Atelier Angular » + bouton « Rejoindre » si `lienVisio` | `evenement`, `lienVisio` | l'événement |
+| `RAPPEL_EVENEMENT` | 24 h avant le début d'un événement où je suis inscrit | « Demain : Atelier Angular » | `evenement` | l'événement |
+| `EVENEMENT_MODIFIE` | date, heure, format, lieu ou lien Visio changés | « Atelier Angular a changé : vérifiez la date et le lieu » | `evenement` | l'événement |
+| `EVENEMENT_ANNULE` | événement supprimé | « Atelier Angular a été annulé » | `evenement.titre` (`evenement.id` vaut `null`) | aucun lien |
+| `SIGNALEMENT_TRAITE` | mon signalement a été traité | « Votre signalement a été traité. Merci. » | `signalementId` | aucun lien |
+
+**Champs ajoutés (lot 9)** à chaque notification :
+
+| Champ | Contenu |
 |---|---|
-| `NOUVELLE_OFFRE`, `RAPPEL` | `offreId` et `titreOffre` |
-| `DEMANDE_CONTACT` | `personne` : le demandeur |
-| `DEMANDE_ACCEPTEE` | `personne` : la personne qui a accepté |
-| `NOUVEAU_MESSAGE` | `personne` : le dernier expéditeur, et `conversationId` |
+| `groupe` | `{ id, intitule }` |
+| `publication` | `{ id, extrait }` : le titre de la publication, sinon le début de son texte (120 caractères au plus) |
+| `commentaire` | `{ id, extrait }` ; `extrait` vaut `null` si le commentaire a été supprimé |
+| `evenement` | `{ id, titre, debut }` ; après une annulation, seul `titre` est rempli |
+| `signalementId` | le signalement traité |
+| `lienVisio` | seulement pour `INSCRIPTION_EVENEMENT`, si la personne est encore inscrite |
 
-Les champs sans objet valent `null`.
+### Qui est notifié
+
+- **Jamais soi-même** : on n'est pas notifié de sa propre action (seule exception : la confirmation de sa propre
+  inscription, `INSCRIPTION_EVENEMENT`).
+- **Seulement ceux qui voient l'élément**, avec un compte ACTIF : membres du groupe pour un élément de groupe, tous les
+  comptes pour un élément de toute la communauté ; un administrateur voit les publications de tous les groupes.
+- **Une seule notification par personne et par commentaire** : la personne mentionnée dans un commentaire reçoit
+  `MENTION` et pas `COMMENTAIRE` ; l'auteur d'une publication qui est aussi l'auteur du commentaire auquel on répond
+  reçoit une seule `COMMENTAIRE`.
+- **Événements** :
+  - `NOUVEL_EVENEMENT` : ceux qui voient l'événement ;
+  - `INSCRIPTION_EVENEMENT`, `EVENEMENT_MODIFIE` et `EVENEMENT_ANNULE` : les inscrits ;
+  - une correction du titre, de la description ou du déroulé ne notifie personne ;
+  - `RAPPEL_EVENEMENT` : 24 h avant le début, une seule fois par inscription. Pas de rappel pour une inscription
+    faite moins de 24 h avant le début (la confirmation suffit). Si l'heure change, la règle s'applique de nouveau
+    avec la nouvelle heure.
+- **Annonces ODC** (catégorie réservée à l'administrateur) : notifiées à tous ceux qui les voient, même si la
+  préférence « nouvelles publications » est coupée.
+- Les notifications sont créées **en arrière-plan, juste après** l'action (quelques dixièmes de seconde) : une erreur
+  de notification n'annule jamais l'action.
+
+### Préférences
+
+| Préférence | Par défaut | Types concernés |
+|---|---|---|
+| `offres` | activée | `NOUVELLE_OFFRE` (et l'e-mail des offres) |
+| `rappelsOffres` | activée | `RAPPEL` |
+| `commentaires` | activée | `COMMENTAIRE` |
+| `mentions` | activée | `MENTION` |
+| `messagesPrives` | activée | `NOUVEAU_MESSAGE` (le nombre de messages non lus de la messagerie ne change pas) |
+| `evenements` | activée | `NOUVEL_EVENEMENT`, `RAPPEL_EVENEMENT` |
+| `publicationsGroupes` | **coupée** | `NOUVELLE_PUBLICATION` (sauf les annonces de l'ODC) |
+| `confirmationLecture` | activée | pas une notification : la confirmation de lecture de la messagerie (même réglage que `/messagerie/parametres`) |
+
+`INSCRIPTION_EVENEMENT`, `EVENEMENT_MODIFIE`, `EVENEMENT_ANNULE`, `DEMANDE_CONTACT`, `DEMANDE_ACCEPTEE` et
+`SIGNALEMENT_TRAITE` sont toujours envoyées.
+
+### GET /notifications/preferences
+
+Rôle : tout utilisateur connecté (ADMIN compris). Une seule route pour l'écran des réglages (D15, D08).
+
+```json
+{
+  "offres": true, "rappelsOffres": true, "commentaires": true, "mentions": true,
+  "messagesPrives": true, "evenements": true, "publicationsGroupes": false, "confirmationLecture": true
+}
+```
+
+### PATCH /notifications/preferences
+
+Rôle : tout utilisateur connecté. Seuls les champs envoyés changent ; réponse **200** avec toutes les préférences.
+
+```json
+{ "publicationsGroupes": true, "mentions": false }
+```
+
+Ce sont les mêmes réglages que `GET` et `PATCH /moi/parametres-notification` (`offres` = `notificationsActives`,
+`rappelsOffres` = `rappelsActifs`) et `/messagerie/parametres` (`confirmationLecture`), qui ne changent pas.
 
 ### GET /notifications
 
 Rôle : tout utilisateur connecté.
 
-- Paramètres : `nonLues=true` pour ne garder que les non lues (facultatif), plus `page` et `size`.
+- Paramètres (facultatifs) :
+  - `nonLues=true` pour ne garder que les non lues ;
+  - `categorie` : `COMMENTAIRES`, `MENTIONS`, `MESSAGES` (`NOUVEAU_MESSAGE`, `DEMANDE_CONTACT`, `DEMANDE_ACCEPTEE`)
+    ou `EVENEMENTS` (les 5 types d'événement) ; se combine avec `nonLues`. Sans catégorie : toutes ;
+  - `page` et `size`.
 - Ordre : la notification la plus récente d'abord.
-- Réponse : **200**, une page de notifications.
+- Réponse : **200**, une page de notifications. Catégorie inconnue : **400**.
 
 ```json
 {
   "content": [
     {
-      "id": 31, "type": "NOUVEAU_MESSAGE", "lue": false, "dateEnvoi": "2026-12-24T10:12:03",
+      "id": 52, "type": "INSCRIPTION_EVENEMENT", "lue": false, "dateEnvoi": "2027-01-10T14:02:11",
       "offreId": null, "titreOffre": null,
-      "personne": { "id": 7, "nom": "Ouédraogo", "prenom": "Awa" },
-      "conversationId": 12
+      "personne": { "id": 1, "nom": "ODC", "prenom": "Admin" },
+      "conversationId": null,
+      "groupe": { "id": 3, "intitule": "Full Stack 2026" },
+      "publication": null, "commentaire": null,
+      "evenement": { "id": 9, "titre": "Atelier Angular", "debut": "2027-01-15T14:00:00" },
+      "signalementId": null,
+      "lienVisio": "https://meet.exemple.com/atelier-angular"
     },
     {
-      "id": 18, "type": "NOUVELLE_OFFRE", "lue": true, "dateEnvoi": "2026-12-20T08:00:00",
-      "offreId": 4, "titreOffre": "Stage développeur Java",
-      "personne": null, "conversationId": null
+      "id": 48, "type": "COMMENTAIRE", "lue": false, "dateEnvoi": "2027-01-10T09:30:00",
+      "offreId": null, "titreOffre": null,
+      "personne": { "id": 8, "nom": "Sawadogo", "prenom": "Moussa" },
+      "conversationId": null,
+      "groupe": { "id": 3, "intitule": "Full Stack 2026" },
+      "publication": { "id": 21, "extrait": "Qui connaît Angular ?" },
+      "commentaire": { "id": 77, "extrait": "Moi ! Je t'envoie un lien." },
+      "evenement": null, "signalementId": null, "lienVisio": null
+    },
+    {
+      "id": 40, "type": "EVENEMENT_ANNULE", "lue": true, "dateEnvoi": "2027-01-08T18:00:00",
+      "offreId": null, "titreOffre": null,
+      "personne": { "id": 1, "nom": "ODC", "prenom": "Admin" },
+      "conversationId": null, "groupe": null, "publication": null, "commentaire": null,
+      "evenement": { "id": null, "titre": "Rencontre alumni", "debut": null },
+      "signalementId": null, "lienVisio": null
     }
   ],
-  "totalElements": 2, "size": 20, "number": 0
+  "totalElements": 3, "size": 20, "number": 0
 }
 ```
 
@@ -127,7 +232,8 @@ Rôle : tout utilisateur connecté.
 Rôle : tout utilisateur connecté.
 
 - Pas de corps.
-- Réponse : **200** `{ "nombre": 2 }`, soit le nombre de notifications qui viennent de passer à lue.
+- Réponse : **200** `{ "nombre": 2 }`, soit le nombre de notifications qui viennent de passer à lue, tous types
+  confondus.
 
 ---
 
@@ -478,7 +584,7 @@ Corps :
 - Le contenu est enregistré sans les espaces autour. Il doit alors faire de 1 à 2000 caractères.
 - Réponse : **201**, le message au format ci-dessus.
 - Envoyer un message vaut lecture de la conversation jusqu'à ce message : ce qui précède n'est plus compté comme non lu pour l'expéditeur.
-- **Conversation privée :** le destinataire a au plus **une** notification `NOUVEAU_MESSAGE` non lue par conversation. Les messages suivants mettent à jour cette notification (expéditeur et date) au lieu d'en créer une nouvelle.
+- **Conversation privée :** le destinataire a au plus **une** notification `NOUVEAU_MESSAGE` non lue par conversation. Les messages suivants mettent à jour cette notification (expéditeur et date) au lieu d'en créer une nouvelle. Aucune notification si le destinataire a coupé la préférence `messagesPrives`.
 - **Groupe :** aucune notification.
 
 Erreurs :

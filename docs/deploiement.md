@@ -36,6 +36,24 @@ Le compte est actif tout de suite ; son mot de passe est haché avec BCrypt et n
 - Après la première connexion, changer ce mot de passe avec « Mot de passe oublié »,
   puis vider `ADMIN_MOT_DE_PASSE` dans `.env.prod`.
 
+### Adresse des visiteurs (réseau Docker)
+
+Les trois conteneurs (nginx, API, base) sont sur le réseau `odc-reseau`, dont le sous-réseau est fixé à
+`172.28.0.0/24` dans `deploiement/compose.prod.yaml`. L'API reçoit `PROXYS_DE_CONFIANCE=172.28.0.0/24` dans ce même
+fichier (rien à mettre dans `.env.prod`).
+
+Pourquoi : pour limiter les abus sur les liens d'invitation (20 requêtes par minute et par adresse IP), l'API doit
+connaître l'adresse du visiteur. nginx la lui transmet dans l'en-tête `X-Real-IP`. L'API ne croit cet en-tête que
+s'il vient d'une adresse de ce sous-réseau, c'est-à-dire de nginx ; un visiteur qui l'inventerait est ignoré.
+
+- Si `172.28.0.0/24` est déjà pris sur le serveur (`docker network ls`, puis `docker network inspect`), choisir un
+  autre sous-réseau privé et le changer **aux deux endroits** du fichier : `networks` en bas, et
+  `PROXYS_DE_CONFIANCE` du service `backend`.
+- Si les deux valeurs ne correspondent pas, l'API compte tous les visiteurs comme une seule adresse (celle de nginx) :
+  au-delà de 20 inscriptions par minute pour tout le site, elle répondrait 429.
+- Vérifier après le lancement : `sudo docker network inspect odc-connect-prod_odc-reseau` doit montrer le sous-réseau
+  `172.28.0.0/24`.
+
 ## 4. Le certificat HTTPS (Let's Encrypt, gratuit)
 
 Le port 80 doit être libre (Nginx pas encore lancé) :

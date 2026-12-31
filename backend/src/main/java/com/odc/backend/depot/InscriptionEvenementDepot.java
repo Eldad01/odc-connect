@@ -1,9 +1,11 @@
 package com.odc.backend.depot;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -36,4 +38,17 @@ public interface InscriptionEvenementDepot extends JpaRepository<InscriptionEven
     /** Identifiants des inscrits d'un événement (pour les prévenir plus tard). */
     @Query("select i.id.utilisateurId from InscriptionEvenement i where i.id.evenementId = :evenementId")
     List<Long> inscrits(@Param("evenementId") Long evenementId);
+
+    /**
+     * Après un changement d'heure : le rappel est de nouveau à envoyer, sauf pour
+     * une inscription faite moins de 24 h avant le nouveau début (seuil = début
+     * moins 24 h), qui reste marquée « rappelée ».
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE inscription_evenement
+            SET rappel_envoye_le = CASE WHEN date_inscription >= :seuil THEN date_inscription END
+            WHERE evenement_id = :evenementId
+            """, nativeQuery = true)
+    int reprogrammerRappels(@Param("evenementId") Long evenementId, @Param("seuil") LocalDateTime seuil);
 }

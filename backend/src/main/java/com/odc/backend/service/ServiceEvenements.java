@@ -7,6 +7,7 @@ import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -52,8 +53,12 @@ import com.odc.backend.exception.RessourceIntrouvableException;
  * par tous ; un événement de groupe, par ses membres ; l'administrateur voit tout.
  * Un événement invisible répond 404.</li>
  * <li>Le lien Visio n'est renvoyé qu'aux inscrits et à l'administrateur.</li>
- * <li>Les notifications viendront plus tard : le service publie
- * InscriptionEvenementConfirmee, EvenementModifie et EvenementSupprime.</li>
+ * <li>Notifications (lot 9) : le service publie EvenementCree,
+ * InscriptionEvenementConfirmee, EvenementModifie (seulement si la date,
+ * l'heure, le format, le lieu ou le lien Visio changent) et EvenementSupprime.</li>
+ * <li>Rappel 24 h avant : une inscription faite moins de 24 h avant le début
+ * est marquée « rappelée » dès l'inscription ; un changement d'heure applique
+ * de nouveau cette règle.</li>
  * </ul>
  */
 @Service
@@ -62,6 +67,8 @@ public class ServiceEvenements {
     static final String EVENEMENT_INTROUVABLE = "Événement introuvable.";
     static final int LIMITE_MOIS = 500;
     static final int LIMITE_A_VENIR_MAX = 20;
+    /** Le rappel part 24 h avant le début. */
+    public static final long HEURES_AVANT_RAPPEL = 24;
 
     private static final Logger journal = LoggerFactory.getLogger(ServiceEvenements.class);
 
@@ -139,7 +146,12 @@ public class ServiceEvenements {
         if (evenement.getPlaces() != null && inscriptionDepot.countByIdEvenementId(id) >= evenement.getPlaces()) {
             throw new ConflitException("L'événement est complet.");
         }
-        inscriptionDepot.saveAndFlush(new InscriptionEvenement(id, moi.getId(), maintenant()));
+        InscriptionEvenement inscription = new InscriptionEvenement(id, moi.getId(), maintenant());
+        if (!evenement.getDebut().minusHours(HEURES_AVANT_RAPPEL).isAfter(maintenant())) {
+            // Moins de 24 h avant le début : la confirmation d'inscription suffit, pas de rappel.
+            inscription.setRappelEnvoyeLe(maintenant());
+        }
+        inscriptionDepot.saveAndFlush(inscription);
         evenements.publishEvent(new InscriptionEvenementConfirmee(id, moi.getId()));
         journal.info("Inscription à l'événement {} : utilisateur id {}", id, moi.getId());
         return new ResultatInscription(versDetail(moi, evenement), true);
@@ -167,6 +179,7 @@ public class ServiceEvenements {
         Evenement evenement = new Evenement(admin, maintenant());
         appliquer(evenement, requete);
         evenementDepot.save(evenement);
+        evenements.publishEvent(new EvenementCree(evenement.getId(), admin.getId()));
         journal.info("Événement créé : id {}", evenement.getId());
         return versDetail(admin, evenement);
     }
@@ -181,20 +194,36 @@ public class ServiceEvenements {
             throw new ConflitException("Il y a déjà " + inscrits
                     + " inscrits : le nombre de places ne peut pas être inférieur.");
         }
+        LocalDateTime ancienDebut = evenement.getDebut();
+        LocalDateTime ancienneFin = evenement.getFin();
+        FormatEvenement ancienFormat = evenement.getFormat();
+        String ancienLieu = evenement.getLieu();
+        String ancienLien = evenement.getLienVisio();
         appliquer(evenement, requete);
-        evenements.publishEvent(new EvenementModifie(id));
+        if (!ancienDebut.equals(evenement.getDebut())) {
+            // Nouvelle heure : la règle du rappel s'applique de nouveau.
+            inscriptionDepot.reprogrammerRappels(id, evenement.getDebut().minusHours(HEURES_AVANT_RAPPEL));
+        }
+        boolean changementPourLesInscrits = !ancienDebut.equals(evenement.getDebut())
+                || !ancienneFin.equals(evenement.getFin()) || ancienFormat != evenement.getFormat()
+                || !Objects.equals(ancienLieu, evenement.getLieu())
+                || !Objects.equals(ancienLien, evenement.getLienVisio());
+        if (changementPourLesInscrits) {
+            evenements.publishEvent(new EvenementModifie(id, admin.getId()));
+        }
         journal.info("Événement modifié : id {}", id);
         return versDetail(admin, evenement);
     }
 
     /** Supprime l'événement et ses inscriptions ; publie EvenementSupprime avec les inscrits. */
     @Transactional
-    public void supprimer(Long id) {
+    public void supprimer(Utilisateur admin, Long id) {
         Evenement evenement = evenementDepot.findById(id)
                 .orElseThrow(() -> new RessourceIntrouvableException(EVENEMENT_INTROUVABLE));
         List<Long> inscrits = inscriptionDepot.inscrits(id);
+        Long groupeId = evenement.getGroupe() == null ? null : evenement.getGroupe().getId();
         evenementDepot.delete(evenement);
-        evenements.publishEvent(new EvenementSupprime(id, evenement.getTitre(), inscrits));
+        evenements.publishEvent(new EvenementSupprime(id, evenement.getTitre(), inscrits, groupeId, admin.getId()));
         journal.info("Événement supprimé : id {} ({} inscrits)", id, inscrits.size());
     }
 

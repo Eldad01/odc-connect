@@ -18,6 +18,10 @@ public class InscriptionEvenement {
     @Column(name = "date_inscription", nullable = false, updatable = false)
     private LocalDateTime dateInscription;
 
+    /** V15 : date du rappel (24 h avant) ; remplie dès l'inscription si elle est faite moins de 24 h avant. */
+    @Column(name = "rappel_envoye_le")
+    private LocalDateTime rappelEnvoyeLe;
+
     protected InscriptionEvenement() {
         // constructeur exigé par JPA
     }
@@ -33,5 +37,13 @@ public class InscriptionEvenement {
 
     public LocalDateTime getDateInscription() {
         return dateInscription;
+    }
+
+    public LocalDateTime getRappelEnvoyeLe() {
+        return rappelEnvoyeLe;
+    }
+
+    public void setRappelEnvoyeLe(LocalDateTime rappelEnvoyeLe) {
+        this.rappelEnvoyeLe = rappelEnvoyeLe;
     }
 }

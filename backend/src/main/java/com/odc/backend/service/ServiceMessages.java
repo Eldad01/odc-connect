@@ -14,6 +14,7 @@ import com.odc.backend.convertisseur.MessageConvertisseur;
 import com.odc.backend.depot.LectureConversationDepot;
 import com.odc.backend.depot.MessageDepot;
 import com.odc.backend.depot.NotificationDepot;
+import com.odc.backend.depot.ParametresNotificationDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.LectureReponse;
 import com.odc.backend.dto.MessageConversationReponse;
@@ -22,6 +23,7 @@ import com.odc.backend.dto.StatutLecture;
 import com.odc.backend.entite.Conversation;
 import com.odc.backend.entite.Message;
 import com.odc.backend.entite.Notification;
+import com.odc.backend.entite.ParametresNotification;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.TypeNotification;
 import com.odc.backend.entite.Utilisateur;
@@ -49,11 +51,13 @@ public class ServiceMessages {
     private final NotificationDepot notificationDepot;
     private final UtilisateurDepot utilisateurDepot;
     private final VersionsMessagerie versions;
+    private final ParametresNotificationDepot parametresDepot;
     private final Clock horloge;
 
     public ServiceMessages(ServiceConversations serviceConversations, ServiceRelationsMembres serviceRelations,
             MessageDepot messageDepot, LectureConversationDepot lectureDepot, NotificationDepot notificationDepot,
-            UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge) {
+            UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge,
+            ParametresNotificationDepot parametresDepot) {
         this.serviceConversations = serviceConversations;
         this.serviceRelations = serviceRelations;
         this.messageDepot = messageDepot;
@@ -62,6 +66,7 @@ public class ServiceMessages {
         this.utilisateurDepot = utilisateurDepot;
         this.versions = versions;
         this.horloge = horloge;
+        this.parametresDepot = parametresDepot;
     }
 
     /**
@@ -198,9 +203,18 @@ public class ServiceMessages {
         return message;
     }
 
-    /** Une seule notification NOUVEAU_MESSAGE non lue par conversation et par destinataire. */
+    /**
+     * Une seule notification NOUVEAU_MESSAGE non lue par conversation et par
+     * destinataire ; aucune s'il a coupé la préférence « messages privés » (le
+     * nombre de messages non lus de la messagerie, lui, ne change pas).
+     */
     private void notifierNouveauMessage(Utilisateur destinataire, Utilisateur expediteur, Conversation conversation,
             LocalDateTime maintenant) {
+        boolean messagesPrives = parametresDepot.findById(destinataire.getId())
+                .map(ParametresNotification::isMessagesPrives).orElse(true);
+        if (!messagesPrives) {
+            return;
+        }
         Notification notification = notificationDepot.findFirstByParticipantIdAndConversationIdAndTypeAndLueFalse(
                 destinataire.getId(), conversation.getId(), TypeNotification.NOUVEAU_MESSAGE).orElse(null);
         if (notification == null) {
