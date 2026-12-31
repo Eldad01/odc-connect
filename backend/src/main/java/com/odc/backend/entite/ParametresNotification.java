@@ -29,6 +29,24 @@ public class ParametresNotification {
     @Column(name = "rappels_actifs", nullable = false)
     private boolean rappelsActifs = true;
 
+    /** V15 : commentaires sur mes publications et réponses à mes commentaires. */
+    @Column(name = "commentaires", nullable = false)
+    private boolean commentaires = true;
+
+    @Column(name = "mentions", nullable = false)
+    private boolean mentions = true;
+
+    @Column(name = "messages_prives", nullable = false)
+    private boolean messagesPrives = true;
+
+    /** Nouveaux événements et rappels d'événement. */
+    @Column(name = "evenements", nullable = false)
+    private boolean evenements = true;
+
+    /** Nouvelles publications de mes groupes : coupé par défaut. */
+    @Column(name = "publications_groupes", nullable = false)
+    private boolean publicationsGroupes;
+
     protected ParametresNotification() {
         // constructeur exigé par JPA
     }
@@ -60,5 +78,45 @@ public class ParametresNotification {
 
     public void setRappelsActifs(boolean rappelsActifs) {
         this.rappelsActifs = rappelsActifs;
+    }
+
+    public boolean isCommentaires() {
+        return commentaires;
+    }
+
+    public void setCommentaires(boolean commentaires) {
+        this.commentaires = commentaires;
+    }
+
+    public boolean isMentions() {
+        return mentions;
+    }
+
+    public void setMentions(boolean mentions) {
+        this.mentions = mentions;
+    }
+
+    public boolean isMessagesPrives() {
+        return messagesPrives;
+    }
+
+    public void setMessagesPrives(boolean messagesPrives) {
+        this.messagesPrives = messagesPrives;
+    }
+
+    public boolean isEvenements() {
+        return evenements;
+    }
+
+    public void setEvenements(boolean evenements) {
+        this.evenements = evenements;
+    }
+
+    public boolean isPublicationsGroupes() {
+        return publicationsGroupes;
+    }
+
+    public void setPublicationsGroupes(boolean publicationsGroupes) {
+        this.publicationsGroupes = publicationsGroupes;
     }
 }

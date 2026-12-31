@@ -24,8 +24,6 @@ import com.odc.backend.entite.StatutSignalement;
 import com.odc.backend.service.ServiceSignalements;
 import com.odc.backend.service.ServiceUtilisateurConnecte;
 
-import jakarta.validation.Valid;
-
 /**
  * Signalements : POST /signalements pour tout utilisateur connecté,
  * GET /signalements et PATCH /signalements/{id} pour l'ADMIN.
@@ -47,9 +45,9 @@ public class ControleurSignalements {
     @PreAuthorize("isAuthenticated()")
     @PostMapping
     public ResponseEntity<SignalementReponse> signaler(Principal principal,
-            @Valid @RequestBody SignalementRequete requete) {
+            @RequestBody SignalementRequete requete) {
         SignalementReponse signalement = serviceSignalements.signaler(utilisateurConnecte.actif(principal),
-                requete.messageId(), requete.membreId(), requete.motif());
+                requete.messageId(), requete.membreId(), requete.categorie(), requete.details(), requete.motif());
         return ResponseEntity.created(URI.create("/signalements/" + signalement.id())).body(signalement);
     }
 

@@ -24,6 +24,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Vérification par l'administrateur des périodes déclarées par les participants
@@ -43,10 +45,13 @@ public class ServiceVerificationPeriodes {
     private final ServiceUtilisateurConnecte serviceUtilisateurConnecte;
     private final PeriodeParcoursDepot periodeParcoursDepot;
     private final ServiceEmail serviceEmail;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceVerificationPeriodes(ServiceUtilisateurConnecte serviceUtilisateurConnecte,
             PeriodeParcoursDepot periodeParcoursDepot,
-            ServiceEmail serviceEmail) {
+            ServiceEmail serviceEmail,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.serviceUtilisateurConnecte = serviceUtilisateurConnecte;
         this.periodeParcoursDepot = periodeParcoursDepot;
         this.serviceEmail = serviceEmail;
@@ -118,6 +123,8 @@ public class ServiceVerificationPeriodes {
         serviceEmail.reponseVerification(participant, periode);
         journal.info("Periode id {} verifiee : {} par l'administrateur id {}",
                 periodeId, decision.statut(), administrateur.getId());
+        serviceJournal.tracer(decision.statut() == StatutVerification.VALIDE ? ActionAdmin.PERIODE_VALIDEE
+                : ActionAdmin.PERIODE_REFUSEE, TypeCibleJournal.PERIODE, periodeId);
 
         List<PeriodeParcours> validees = periodeParcoursDepot.findAllByParcoursIdsAndVerification(
                 List.of(periode.getParcours().getId()), StatutVerification.VALIDE);

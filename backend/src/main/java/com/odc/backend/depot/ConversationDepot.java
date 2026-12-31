@@ -28,22 +28,23 @@ public interface ConversationDepot extends JpaRepository<Conversation, Long> {
 
     /**
      * Condition SQL : la conversation c est accessible à l'utilisateur :utilisateurId
-     * (ses conversations privées, et les groupes de SES formations).
+     * (ses conversations privées, et les groupes de SES formations quand
+     * :groupes est vrai, c'est-à-dire app.messagerie.groupes-actives).
      */
     String ACCES = "((c.type = 'PRIVEE' AND (c.utilisateur_a_id = :utilisateurId OR c.utilisateur_b_id = :utilisateurId))"
-            + " OR (c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + "))";
+            + " OR (:groupes = TRUE AND c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + "))";
 
     /**
      * Conversations accessibles [id, date_creation], en trois parties qui suivent
      * chacune un index : privées où il est la personne A, privées où il est la
-     * personne B, groupes de ses formations.
+     * personne B, groupes de ses formations (seulement si :groupes est vrai).
      */
     String ACCESSIBLES = " (SELECT c.id, c.date_creation FROM conversation c"
             + " WHERE c.type = 'PRIVEE' AND c.utilisateur_a_id = :utilisateurId"
             + " UNION ALL SELECT c.id, c.date_creation FROM conversation c"
             + " WHERE c.type = 'PRIVEE' AND c.utilisateur_b_id = :utilisateurId"
             + " UNION ALL SELECT c.id, c.date_creation FROM conversation c"
-            + " WHERE c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + ") ";
+            + " WHERE :groupes = TRUE AND c.type = 'GROUPE' AND c.formation_id IN " + RegleMembres.FORMATIONS_DU_MEMBRE + ") ";
 
     /**
      * Nombre de messages non lus de la conversation a.id, plafonné à
@@ -87,16 +88,18 @@ public interface ConversationDepot extends JpaRepository<Conversation, Long> {
             + " ORDER BY COALESCE((SELECT m.date_envoi FROM message m WHERE m.conversation_id = a.id"
             + " ORDER BY m.id DESC LIMIT 1), a.date_creation) DESC, a.id DESC",
             countQuery = "SELECT count(*) FROM" + ACCESSIBLES + "a", nativeQuery = true)
-    Page<Long> idsAccessibles(@Param("utilisateurId") Long utilisateurId, Pageable pageable);
+    Page<Long> idsAccessibles(@Param("utilisateurId") Long utilisateurId, @Param("groupes") boolean groupes,
+            Pageable pageable);
 
     /** Identifiants de toutes ses conversations accessibles (profil de messagerie, sans tri). */
     @Query(value = "SELECT a.id FROM" + ACCESSIBLES + "a", nativeQuery = true)
-    List<Long> tousIdsAccessibles(@Param("utilisateurId") Long utilisateurId);
+    List<Long> tousIdsAccessibles(@Param("utilisateurId") Long utilisateurId, @Param("groupes") boolean groupes);
 
     /** Vrai si la conversation existe et est accessible à cet utilisateur (lecture ciblée par la clé). */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM conversation c WHERE c.id = :conversationId AND " + ACCES + ")",
             nativeQuery = true)
-    boolean estAccessible(@Param("conversationId") Long conversationId, @Param("utilisateurId") Long utilisateurId);
+    boolean estAccessible(@Param("conversationId") Long conversationId, @Param("utilisateurId") Long utilisateurId,
+            @Param("groupes") boolean groupes);
 
     @EntityGraph(attributePaths = {"formation", "utilisateurA", "utilisateurB"})
     List<Conversation> findByIdIn(Collection<Long> ids);
@@ -111,7 +114,7 @@ public interface ConversationDepot extends JpaRepository<Conversation, Long> {
 
     /** Total des messages non lus de l'utilisateur, plafonné à 100 par conversation. */
     @Query(value = "SELECT COALESCE(sum(" + NON_LUS_PLAFONNES + "), 0) FROM" + ACCESSIBLES + "a", nativeQuery = true)
-    long nombreNonLus(@Param("utilisateurId") Long utilisateurId);
+    long nombreNonLus(@Param("utilisateurId") Long utilisateurId, @Param("groupes") boolean groupes);
 
     /** Lignes [conversationId, nombre de non lus plafonné à 100] pour ces conversations. */
     @Query(value = "SELECT a.id, " + NON_LUS_PLAFONNES + " FROM conversation a WHERE a.id IN (:conversationIds)",

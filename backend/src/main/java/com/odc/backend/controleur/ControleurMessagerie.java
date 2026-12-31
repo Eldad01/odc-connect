@@ -157,6 +157,13 @@ public class ControleurMessagerie {
         return serviceMessages.lire(utilisateurConnecte.actif(principal), id, requete.dernierMessageId());
     }
 
+    /** « Tout marquer comme lu » : toutes ses conversations ; renvoie le nombre de conversations lues. */
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/tout-lire")
+    public NombreReponse toutLire(Principal principal) {
+        return new NombreReponse(serviceMessages.toutLire(utilisateurConnecte.actif(principal)));
+    }
+
     /** Messages épinglés de la conversation. */
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/conversations/{id}/epingles")

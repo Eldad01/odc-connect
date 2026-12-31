@@ -30,6 +30,8 @@ import com.odc.backend.entite.TypeJeton;
 import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.service.EcritureLotsParticipants.NouveauCompte;
 import com.odc.backend.service.EcritureLotsParticipants.NouveauParcours;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Importation d'un fichier de participants (US 01, RG 02, RG 17).
@@ -54,6 +56,7 @@ public class ServiceImportationParticipants {
     private final ServiceJeton serviceJeton;
     private final ServiceEmail serviceEmail;
     private final LiensFrontend liensFrontend;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceImportationParticipants(LecteurFichierParticipants lecteurFichierParticipants,
             FormationDepot formationDepot,
@@ -62,7 +65,9 @@ public class ServiceImportationParticipants {
             EcritureLotsParticipants ecritureLotsParticipants,
             ServiceJeton serviceJeton,
             ServiceEmail serviceEmail,
-            LiensFrontend liensFrontend) {
+            LiensFrontend liensFrontend,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.lecteurFichierParticipants = lecteurFichierParticipants;
         this.formationDepot = formationDepot;
         this.utilisateurDepot = utilisateurDepot;
@@ -86,6 +91,8 @@ public class ServiceImportationParticipants {
         List<LigneParticipantRefusee> refusees = new ArrayList<>(lecture.lignesRefusees());
 
         if (valides.isEmpty()) {
+            serviceJournal.tracer(ActionAdmin.PARTICIPANTS_IMPORTES, TypeCibleJournal.IMPORTATION, null,
+                    Map.of("inscrits", 0, "parcoursAjoutes", 0, "rejetes", refusees.size()));
             return new ResultatImportationParticipants(0, 0, refusees);
         }
 
@@ -95,90 +102,108 @@ public class ServiceImportationParticipants {
         int comptesCrees = 0;
         int parcoursAjoutes = 0;
 
-        for (int debut = 0; debut < valides.size(); debut += TAILLE_LOT) {
-            List<LigneParticipantValide> lot = valides.subList(debut, Math.min(debut + TAILLE_LOT, valides.size()));
-            List<String> emails = lot.stream().map(LigneParticipantValide::email).toList();
+        int lignesTraitees = 0;
+        try {
+            for (int debut = 0; debut < valides.size(); debut += TAILLE_LOT) {
+                List<LigneParticipantValide> lot = valides.subList(debut, Math.min(debut + TAILLE_LOT, valides.size()));
+                List<String> emails = lot.stream().map(LigneParticipantValide::email).toList();
 
-            Map<String, Utilisateur> existantsParEmail = utilisateurDepot.findAllByEmails(emails).stream()
-                    .collect(Collectors.toMap(
-                            utilisateur -> utilisateur.getEmail().toLowerCase(Locale.ROOT),
-                            Function.identity(),
-                            (premier, second) -> premier));
-
-            List<Long> idsParticipants = existantsParEmail.values().stream()
-                    .filter(utilisateur -> utilisateur.getRole() == Role.PARTICIPANT)
-                    .map(Utilisateur::getId)
-                    .toList();
-            Set<String> parcoursExistants = new HashSet<>();
-            if (!idsParticipants.isEmpty()) {
-                parcoursDepot.findAllByParticipantIds(idsParticipants).forEach(parcours ->
-                        parcoursExistants.add(cleParcours(parcours.getParticipant().getId(),
-                                parcours.getFormation().getId())));
-            }
-
-            List<NouveauParticipant> nouveaux = new ArrayList<>();
-            List<NouveauCompte> comptesAInserer = new ArrayList<>();
-            List<NouveauParcours> parcoursAInserer = new ArrayList<>();
-            int parcoursAjoutesLot = 0;
-
-            for (LigneParticipantValide ligne : lot) {
-                Formation formation = formations.get(ligne.formation());
-                if (formation == null) {
-                    refusees.add(new LigneParticipantRefusee(ligne.ligne(),
-                            "Formation inconnue : " + ligne.formation() + "."));
-                    continue;
-                }
-
-                Utilisateur existant = existantsParEmail.get(ligne.email());
-                if (existant == null) {
-                    nouveaux.add(new NouveauParticipant(ligne, formation));
-                    comptesAInserer.add(new NouveauCompte(ligne.nom(), ligne.prenom(), ligne.email()));
-                } else if (existant.getRole() != Role.PARTICIPANT) {
-                    refusees.add(new LigneParticipantRefusee(ligne.ligne(),
-                            "Cette adresse e-mail appartient déjà à un compte administrateur."));
-                } else if (parcoursExistants.contains(cleParcours(existant.getId(), formation.getId()))) {
-                    refusees.add(new LigneParticipantRefusee(ligne.ligne(),
-                            "Ce participant est déjà inscrit dans cette formation."));
-                } else {
-                    parcoursAInserer.add(new NouveauParcours(existant.getId(), formation.getId(), ligne.statut()));
-                    parcoursAjoutesLot++;
-                }
-            }
-
-            Map<String, Utilisateur> nouveauxParEmail = Map.of();
-            if (!comptesAInserer.isEmpty()) {
-                ecritureLotsParticipants.insererUtilisateurs(comptesAInserer);
-                List<String> emailsNouveaux = nouveaux.stream().map(nouveau -> nouveau.ligne().email()).toList();
-                nouveauxParEmail = utilisateurDepot.findAllByEmails(emailsNouveaux).stream()
+                Map<String, Utilisateur> existantsParEmail = utilisateurDepot.findAllByEmails(emails).stream()
                         .collect(Collectors.toMap(
                                 utilisateur -> utilisateur.getEmail().toLowerCase(Locale.ROOT),
                                 Function.identity(),
                                 (premier, second) -> premier));
+
+                List<Long> idsParticipants = existantsParEmail.values().stream()
+                        .filter(utilisateur -> utilisateur.getRole() == Role.PARTICIPANT)
+                        .map(Utilisateur::getId)
+                        .toList();
+                Set<String> parcoursExistants = new HashSet<>();
+                if (!idsParticipants.isEmpty()) {
+                    parcoursDepot.findAllByParticipantIds(idsParticipants).forEach(parcours ->
+                            parcoursExistants.add(cleParcours(parcours.getParticipant().getId(),
+                                    parcours.getFormation().getId())));
+                }
+
+                List<NouveauParticipant> nouveaux = new ArrayList<>();
+                List<NouveauCompte> comptesAInserer = new ArrayList<>();
+                List<NouveauParcours> parcoursAInserer = new ArrayList<>();
+                int parcoursAjoutesLot = 0;
+
+                for (LigneParticipantValide ligne : lot) {
+                    Formation formation = formations.get(ligne.formation());
+                    if (formation == null) {
+                        refusees.add(new LigneParticipantRefusee(ligne.ligne(),
+                                "Formation inconnue : " + ligne.formation() + "."));
+                        continue;
+                    }
+
+                    Utilisateur existant = existantsParEmail.get(ligne.email());
+                    if (existant == null) {
+                        nouveaux.add(new NouveauParticipant(ligne, formation));
+                        comptesAInserer.add(new NouveauCompte(ligne.nom(), ligne.prenom(), ligne.email()));
+                    } else if (existant.getRole() != Role.PARTICIPANT) {
+                        refusees.add(new LigneParticipantRefusee(ligne.ligne(),
+                                "Cette adresse e-mail appartient déjà à un compte administrateur."));
+                    } else if (parcoursExistants.contains(cleParcours(existant.getId(), formation.getId()))) {
+                        refusees.add(new LigneParticipantRefusee(ligne.ligne(),
+                                "Ce participant est déjà inscrit dans cette formation."));
+                    } else {
+                        parcoursAInserer.add(new NouveauParcours(existant.getId(), formation.getId(), ligne.statut()));
+                        parcoursAjoutesLot++;
+                    }
+                }
+
+                Map<String, Utilisateur> nouveauxParEmail = Map.of();
+                if (!comptesAInserer.isEmpty()) {
+                    ecritureLotsParticipants.insererUtilisateurs(comptesAInserer);
+                    List<String> emailsNouveaux = nouveaux.stream().map(nouveau -> nouveau.ligne().email()).toList();
+                    nouveauxParEmail = utilisateurDepot.findAllByEmails(emailsNouveaux).stream()
+                            .collect(Collectors.toMap(
+                                    utilisateur -> utilisateur.getEmail().toLowerCase(Locale.ROOT),
+                                    Function.identity(),
+                                    (premier, second) -> premier));
+                    for (NouveauParticipant nouveau : nouveaux) {
+                        Utilisateur compte = nouveauxParEmail.get(nouveau.ligne().email());
+                        if (compte == null) {
+                            throw new IllegalStateException("Un compte importé est introuvable après enregistrement.");
+                        }
+                        parcoursAInserer.add(new NouveauParcours(compte.getId(), nouveau.formation().getId(),
+                                nouveau.ligne().statut()));
+                    }
+                }
+
+                ecritureLotsParticipants.insererParcoursEtPeriodes(parcoursAInserer);
+
                 for (NouveauParticipant nouveau : nouveaux) {
                     Utilisateur compte = nouveauxParEmail.get(nouveau.ligne().email());
-                    if (compte == null) {
-                        throw new IllegalStateException("Un compte importé est introuvable après enregistrement.");
-                    }
-                    parcoursAInserer.add(new NouveauParcours(compte.getId(), nouveau.formation().getId(),
-                            nouveau.ligne().statut()));
+                    String jeton = serviceJeton.creerJeton(compte, TypeJeton.ACTIVATION);
+                    serviceEmail.envoyerInvitation(compte, liensFrontend.activation(jeton));
                 }
+
+                comptesCrees += nouveaux.size();
+                parcoursAjoutes += parcoursAjoutesLot;
+                lignesTraitees += lot.size();
             }
-
-            ecritureLotsParticipants.insererParcoursEtPeriodes(parcoursAInserer);
-
-            for (NouveauParticipant nouveau : nouveaux) {
-                Utilisateur compte = nouveauxParEmail.get(nouveau.ligne().email());
-                String jeton = serviceJeton.creerJeton(compte, TypeJeton.ACTIVATION);
-                serviceEmail.envoyerInvitation(compte, liensFrontend.activation(jeton));
+        } catch (RuntimeException e) {
+            // Tout l'import est annulé : la trace dit où il s'est arrêté, dans sa propre transaction.
+            // Si la trace elle-même échoue, l'erreur d'origine reste celle renvoyée.
+            try {
+                serviceJournal.tracerHorsAction(ActionAdmin.PARTICIPANTS_IMPORT_ANNULE, TypeCibleJournal.IMPORTATION,
+                        null, Map.of("lignesTraitees", lignesTraitees, "rejetes", refusees.size()));
+            } catch (RuntimeException echecTrace) {
+                e.addSuppressed(echecTrace);
+                journal.warn("Trace de l'importation annulée impossible à écrire ({})",
+                        echecTrace.getClass().getSimpleName());
             }
-
-            comptesCrees += nouveaux.size();
-            parcoursAjoutes += parcoursAjoutesLot;
+            throw e;
         }
 
         refusees.sort(Comparator.comparingInt(LigneParticipantRefusee::ligne));
         journal.info("Importation des participants : {} comptes créés, {} parcours ajoutés, {} lignes refusées",
                 comptesCrees, parcoursAjoutes, refusees.size());
+        serviceJournal.tracer(ActionAdmin.PARTICIPANTS_IMPORTES, TypeCibleJournal.IMPORTATION, null,
+                Map.of("inscrits", comptesCrees, "parcoursAjoutes", parcoursAjoutes, "rejetes", refusees.size()));
         return new ResultatImportationParticipants(comptesCrees, parcoursAjoutes, refusees);
     }
 

@@ -20,6 +20,7 @@ import com.odc.backend.service.ServiceConversations;
  * Performances de la messagerie : groupes créés une seule fois (au démarrage
  * et à la création d'une formation) et non lus plafonnés à 100 par conversation.
  */
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class GroupesEtNonLusTest extends BaseMessagerieTest {
 
     @Autowired

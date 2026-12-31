@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -40,10 +41,19 @@ public class ServiceNotification {
     private final NotificationDepot notificationDepot;
     private final ParametresNotificationDepot parametresDepot;
     private final ServiceEmail serviceEmail;
+    /**
+     * app.email.notifications-communaute (lot 13) : faux par défaut, car le
+     * prototype prévoit les notifications dans l'application uniquement. Faux :
+     * ni e-mail « nouvelle offre » ni e-mail de rappel ; les notifications dans
+     * l'application sont créées comme avant.
+     */
+    private final boolean emailsActives;
 
     public ServiceNotification(OffreDepot offreDepot, UtilisateurDepot utilisateurDepot,
             NotificationDepot notificationDepot, ParametresNotificationDepot parametresDepot,
-            ServiceEmail serviceEmail) {
+            ServiceEmail serviceEmail,
+            @Value("${app.email.notifications-communaute:false}") boolean emailsActives) {
+        this.emailsActives = emailsActives;
         this.offreDepot = offreDepot;
         this.utilisateurDepot = utilisateurDepot;
         this.notificationDepot = notificationDepot;
@@ -64,8 +74,10 @@ public class ServiceNotification {
         notificationDepot.saveAll(destinataires.stream()
                 .map(participant -> new Notification(participant, offre, TypeNotification.NOUVELLE_OFFRE))
                 .toList());
-        for (Utilisateur participant : destinataires) {
-            serviceEmail.envoyerNouvelleOffre(participant, offre);
+        if (emailsActives) {
+            for (Utilisateur participant : destinataires) {
+                serviceEmail.envoyerNouvelleOffre(participant, offre);
+            }
         }
         journal.info("Offre {} : {} participant(s) notifie(s)", offreId, destinataires.size());
     }
@@ -90,7 +102,9 @@ public class ServiceNotification {
             Utilisateur participant = participants.get(id(paire[0]));
             Offre offre = offres.get(id(paire[1]));
             notificationDepot.save(new Notification(participant, offre, TypeNotification.RAPPEL));
-            serviceEmail.envoyerRappel(participant, offre);
+            if (emailsActives) {
+                serviceEmail.envoyerRappel(participant, offre);
+            }
         }
         journal.info("{} rappel(s) envoye(s)", paires.size());
         return paires.size();

@@ -1,7 +1,9 @@
 package com.odc.backend.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
+import com.odc.backend.entite.ContratOffre;
 import com.odc.backend.entite.StatutOffre;
 import com.odc.backend.entite.TypeOffre;
 
@@ -13,5 +15,13 @@ public record OffreResumeReponse(
         String organisation,
         LocalDateTime dateLimite,
         LocalDateTime datePublication,
-        StatutOffre statut) {
+        StatutOffre statut,
+        String lieu,
+        String duree,
+        ContratOffre contrat,
+        List<String> missions,
+        String lienSite,
+        String emailContact,
+        boolean pdfDisponible,
+        LocalDateTime dateCloture) {
 }

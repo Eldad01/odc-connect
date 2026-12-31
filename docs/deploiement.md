@@ -24,6 +24,19 @@ La recette et la production s'installent de la même façon, sur deux serveurs d
 Remplacer chaque valeur : mot de passe de la base (long et unique), adresse du site (`https://` + le domaine),
 adresse Gmail et son mot de passe d'application. En recette, mettre les deux lignes `SPRINGDOC_..._ENABLED` à `true`.
 
+### E-mails : l'API refuse de démarrer si Gmail manque
+
+`deploiement/compose.prod.yaml` donne `APP_PRODUCTION=true` à l'API (rien à mettre dans `.env.prod`). En production,
+l'API **refuse de démarrer**, avec un message clair dans `sudo docker compose -f deploiement/compose.prod.yaml logs backend` :
+
+- si `MAIL_USERNAME` ou `MAIL_PASSWORD` est vide dans `.env.prod` : sans e-mail, personne ne pourrait activer son
+  compte ni réinitialiser son mot de passe ;
+- si `EMAIL_AFFICHER_LIENS` vaut `true` : les liens d'activation et de réinitialisation, avec leur jeton, seraient
+  écrits dans les journaux. Cette variable ne sert qu'en développement ; ne jamais la mettre dans `.env.prod`.
+
+Corriger `.env.prod`, puis relancer avec `sudo docker compose -f deploiement/compose.prod.yaml up -d`.
+Détails : `docs/emails.md`.
+
 ### Premier administrateur
 
 Au premier démarrage, s'il n'existe encore aucun administrateur, l'API en crée un à partir de
@@ -35,6 +48,32 @@ Le compte est actif tout de suite ; son mot de passe est haché avec BCrypt et n
   les remplir puis relancer avec `sudo docker compose -f deploiement/compose.prod.yaml up -d`.
 - Après la première connexion, changer ce mot de passe avec « Mot de passe oublié »,
   puis vider `ADMIN_MOT_DE_PASSE` dans `.env.prod`.
+
+### Adresse des visiteurs (réseau Docker)
+
+Les trois conteneurs (nginx, API, base) sont sur le réseau `odc-reseau`, dont le sous-réseau est fixé à
+`172.28.0.0/24` dans `deploiement/compose.prod.yaml`. L'API reçoit `PROXYS_DE_CONFIANCE=172.28.0.0/24` dans ce même
+fichier (rien à mettre dans `.env.prod`).
+
+Pourquoi : pour limiter les abus sur les liens d'invitation (20 requêtes par minute et par adresse IP), l'API doit
+connaître l'adresse du visiteur. nginx la lui transmet dans l'en-tête `X-Real-IP`. L'API ne croit cet en-tête que
+s'il vient d'une adresse de ce sous-réseau, c'est-à-dire de nginx ; un visiteur qui l'inventerait est ignoré.
+
+- Si `172.28.0.0/24` est déjà pris sur le serveur (`docker network ls`, puis `docker network inspect`), choisir un
+  autre sous-réseau privé et le changer **aux deux endroits** du fichier : `networks` en bas, et
+  `PROXYS_DE_CONFIANCE` du service `backend`.
+- Si les deux valeurs ne correspondent pas, l'API compte tous les visiteurs comme une seule adresse (celle de nginx) :
+  au-delà de 20 inscriptions par minute pour tout le site, elle répondrait 429.
+- Vérifier après le lancement : `sudo docker network inspect odc-connect-prod_odc-reseau` doit montrer le sous-réseau
+  `172.28.0.0/24`.
+
+### Documentation Swagger coupée en production
+
+`deploiement/compose.prod.yaml` donne `SPRINGDOC_API_DOCS_ENABLED=false` et `SPRINGDOC_SWAGGER_UI_ENABLED=false` à
+l'API : en production, `/api/v3/api-docs` et `/api/swagger-ui.html` répondent 404, pour ne pas publier la liste de
+toutes les routes. Rien ne change en développement : Swagger reste sur `http://localhost:8080/swagger-ui.html`.
+Vérifier après le lancement : `curl -k -o /dev/null -w "%{http_code}" https://<domaine>/api/v3/api-docs` doit
+afficher `404`.
 
 ## 4. Le certificat HTTPS (Let's Encrypt, gratuit)
 

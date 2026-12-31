@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,6 +35,9 @@ import com.odc.backend.securite.ServiceJetonAcces;
  * <li>Jeton d'accès JWT de 15 minutes, renvoyé dans le corps de la réponse.</li>
  * <li>Jeton de renouvellement de 7 jours (type RAFRAICHISSEMENT), à usage unique :
  * il est remplacé à chaque renouvellement. Le contrôleur le place dans un cookie.</li>
+ * <li>« Se souvenir de moi » décoché (seSouvenirDeMoi = false), et connexion
+ * automatique après une inscription : session courte de 12 heures au plus, dans un
+ * cookie de session (voir JetonsSessionCourte).</li>
  * <li>Le calcul BCrypt (environ 0,3 s de processeur) se fait hors de toute
  * transaction : aucune connexion à la base n'est tenue pendant ce temps, sinon
  * quelques connexions simultanées videraient le réservoir de connexions et
@@ -57,8 +61,21 @@ public class ServiceAuthentification {
     private static final Logger journal = LoggerFactory.getLogger(ServiceAuthentification.class);
 
     /** Résultat d'une connexion : la réponse JSON et le jeton à mettre dans le cookie. */
-    public record SessionOuverte(JetonAccesReponse acces, String jetonRenouvellement) {
+    public record SessionOuverte(JetonAccesReponse acces, String jetonRenouvellement, Duration dureeCookie) {
+
+        /** Session de 7 jours (comportement d'origine) : cookie de 7 jours. */
+        public SessionOuverte(JetonAccesReponse acces, String jetonRenouvellement) {
+            this(acces, jetonRenouvellement, DUREE_SESSION_LONGUE);
+        }
+
+        /** Vrai pour une session courte : le cookie est un cookie de session, sans durée. */
+        public boolean cookieDeSession() {
+            return dureeCookie == null;
+        }
     }
+
+    /** Durée du cookie d'une session « Se souvenir de moi » (ou sans choix) : 7 jours. */
+    public static final Duration DUREE_SESSION_LONGUE = Duration.ofDays(7);
 
     /** Résultat d'un échec enregistré : simple échec, ou compte qui vient d'être (ou était déjà) bloqué. */
     private enum ResultatEchec {
@@ -71,6 +88,8 @@ public class ServiceAuthentification {
     private final ServiceJetonAcces serviceJetonAcces;
     private final ServiceUtilisateurConnecte serviceUtilisateurConnecte;
     private final Clock horloge;
+    /** Jetons des sessions courtes (« Se souvenir de moi » décoché) ; absent dans certains tests unitaires. */
+    private final JetonsSessionCourte sessionsCourtes;
     /** Transaction courte en lecture seule : lecture du compte avant le calcul BCrypt. */
     private final TransactionTemplate transactionLecture;
     /** Transaction courte d'écriture : résultat de la connexion, après le calcul BCrypt. */
@@ -89,6 +108,20 @@ public class ServiceAuthentification {
             ServiceUtilisateurConnecte serviceUtilisateurConnecte,
             Clock horloge,
             PlatformTransactionManager gestionnaireTransactions) {
+        this(utilisateurDepot, encodeurMotDePasse, serviceJeton, serviceJetonAcces, serviceUtilisateurConnecte,
+                horloge, gestionnaireTransactions, null);
+    }
+
+    @Autowired
+    public ServiceAuthentification(UtilisateurDepot utilisateurDepot,
+            PasswordEncoder encodeurMotDePasse,
+            ServiceJeton serviceJeton,
+            ServiceJetonAcces serviceJetonAcces,
+            ServiceUtilisateurConnecte serviceUtilisateurConnecte,
+            Clock horloge,
+            PlatformTransactionManager gestionnaireTransactions,
+            JetonsSessionCourte sessionsCourtes) {
+        this.sessionsCourtes = sessionsCourtes;
         this.utilisateurDepot = utilisateurDepot;
         this.encodeurMotDePasse = encodeurMotDePasse;
         this.serviceJeton = serviceJeton;
@@ -146,14 +179,16 @@ public class ServiceAuthentification {
         }
 
         // 3. Connexion réussie : compteur remis à zéro et jetons créés
-        return transactionEcriture.execute(statut -> ouvrirSessionApresConnexion(lu.getId()));
+        // « Se souvenir de moi » : seul false donne une session courte ; absent = 7 jours comme avant
+        boolean sessionCourte = Boolean.FALSE.equals(requete.seSouvenirDeMoi());
+        return transactionEcriture.execute(statut -> ouvrirSessionApresConnexion(lu.getId(), sessionCourte));
     }
 
     /**
      * Seconde transaction d'une connexion réussie. Le compte est relu et verrouillé :
      * s'il a été bloqué ou désactivé entre-temps (connexion simultanée), il est refusé.
      */
-    private SessionOuverte ouvrirSessionApresConnexion(Long id) {
+    private SessionOuverte ouvrirSessionApresConnexion(Long id, boolean sessionCourte) {
         Utilisateur utilisateur = compteVerrouille(id);
         if (estBloque(utilisateur, LocalDateTime.now(horloge))) {
             throw new CompteBloqueException(MESSAGE_COMPTE_BLOQUE);
@@ -166,7 +201,7 @@ public class ServiceAuthentification {
         utilisateur.setDatePremierEchec(null);
         utilisateur.setBloqueJusqua(null);
         journal.info("Connexion réussie : utilisateur id {}", utilisateur.getId());
-        return ouvrirSession(utilisateur);
+        return sessionCourte ? ouvrirSession(utilisateur, sessionsCourtes.finNouvelleSession()) : ouvrirSession(utilisateur);
     }
 
     private Utilisateur compteVerrouille(Long id) {
@@ -177,12 +212,18 @@ public class ServiceAuthentification {
     /**
      * Échange le jeton de renouvellement du cookie contre un nouveau jeton
      * d'accès et un nouveau jeton de renouvellement (l'ancien ne sert plus).
+     * Une session courte garde sa date de fin d'origine : elle ne devient jamais
+     * une session de 7 jours, et son cookie reste un cookie de session.
      */
     @Transactional
     public SessionOuverte renouveler(String jetonRenouvellement) {
         if (jetonRenouvellement == null || jetonRenouvellement.isBlank()) {
             throw new ConnexionRefuseeException(MESSAGE_SESSION);
         }
+        // Date de fin d'une session courte, lue avant que le jeton ne soit consommé
+        LocalDateTime finSessionCourte = JetonsSessionCourte.estCourte(jetonRenouvellement) && sessionsCourtes != null
+                ? sessionsCourtes.fin(jetonRenouvellement).orElse(null)
+                : null;
         Utilisateur utilisateur;
         try {
             utilisateur = serviceJeton.consommerJeton(jetonRenouvellement, TypeJeton.RAFRAICHISSEMENT);
@@ -192,7 +233,7 @@ public class ServiceAuthentification {
         if (utilisateur.getStatut() != StatutCompte.ACTIF) {
             throw new ConnexionRefuseeException(MESSAGE_SESSION);
         }
-        return ouvrirSession(utilisateur);
+        return finSessionCourte != null ? ouvrirSession(utilisateur, finSessionCourte) : ouvrirSession(utilisateur);
     }
 
     /** Invalide tous les jetons de renouvellement de l'utilisateur connecté. */
@@ -256,15 +297,35 @@ public class ServiceAuthentification {
         return aUnMotDePasse && correspond;
     }
 
+    /**
+     * Ouvre la session d'un compte qui vient d'être créé par un lien d'invitation :
+     * même jeton d'accès qu'une connexion, et une session courte (12 heures, cookie
+     * de session), comme une connexion avec « Se souvenir de moi » décoché. Appelée
+     * dans la transaction de l'inscription (elle s'y joint).
+     */
+    public SessionOuverte ouvrirSessionApresInscription(Long utilisateurId) {
+        return transactionEcriture.execute(statut ->
+                ouvrirSession(compteVerrouille(utilisateurId), sessionsCourtes.finNouvelleSession()));
+    }
+
     private SessionOuverte ouvrirSession(Utilisateur utilisateur) {
-        JetonAccesReponse acces = new JetonAccesReponse(
+        String renouvellement = serviceJeton.creerJeton(utilisateur, TypeJeton.RAFRAICHISSEMENT);
+        return new SessionOuverte(jetonAcces(utilisateur), renouvellement);
+    }
+
+    /** Session courte qui se termine à la date donnée ; le cookie est un cookie de session. */
+    private SessionOuverte ouvrirSession(Utilisateur utilisateur, LocalDateTime fin) {
+        String renouvellement = sessionsCourtes.creer(utilisateur, fin);
+        return new SessionOuverte(jetonAcces(utilisateur), renouvellement, null);
+    }
+
+    private JetonAccesReponse jetonAcces(Utilisateur utilisateur) {
+        return new JetonAccesReponse(
                 serviceJetonAcces.creer(utilisateur),
                 "Bearer",
                 ServiceJetonAcces.DUREE.toSeconds(),
                 utilisateur.getRole(),
                 utilisateur.getPrenom(),
                 utilisateur.getNom());
-        String renouvellement = serviceJeton.creerJeton(utilisateur, TypeJeton.RAFRAICHISSEMENT);
-        return new SessionOuverte(acces, renouvellement);
     }
 }

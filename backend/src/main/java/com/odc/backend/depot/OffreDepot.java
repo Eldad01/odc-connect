@@ -25,7 +25,8 @@ public interface OffreDepot extends JpaRepository<Offre, Long>, OffreDepotRequet
      */
     @CacheEvict(value = ConfigurationCacheOffres.CACHE_OFFRES, allEntries = true)
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "UPDATE offre SET statut = 'EXPIREE' WHERE statut = 'ACTIVE' AND date_limite < :maintenant", nativeQuery = true)
+    @Query(value = "UPDATE offre SET statut = 'EXPIREE', date_cloture = date_limite "
+            + "WHERE statut = 'ACTIVE' AND date_limite < :maintenant", nativeQuery = true)
     int expirerOffresDepassees(@Param("maintenant") LocalDateTime maintenant);
 
     /** Détail d'une offre avec ses formations ciblées, en une seule requête. */

@@ -60,6 +60,7 @@ import com.odc.backend.service.ServiceConversations;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, EtatMessagerieTest.CompteurConnexions.class })
+@AncienComportement // lot 13 : groupes de messagerie et e-mails d'offres activés
 class EtatMessagerieTest {
 
     /** Compte chaque connexion demandée au réservoir (HikariCP), sans rien changer d'autre. */

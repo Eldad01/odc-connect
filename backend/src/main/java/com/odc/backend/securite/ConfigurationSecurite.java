@@ -70,6 +70,8 @@ public class ConfigurationSecurite {
             adresse("/auth/renouvellement"),
             adresse("/auth/mot-de-passe-oublie"),
             adresse("/auth/nouveau-mot-de-passe"),
+            adresse(HttpMethod.POST, "/invitations/verification"),
+            adresse(HttpMethod.POST, "/invitations/inscription"),
             adresse("/actuator/health"),
             adresse("/actuator/health/**"),
             adresse("/swagger-ui.html"),
@@ -108,6 +110,12 @@ public class ConfigurationSecurite {
                         .requestMatchers(adresse(HttpMethod.GET, "/periodes/*/attestation")).authenticated()
                         .requestMatchers(adresse("/participants/**"), adresse("/statistiques/**"),
                                 adresse("/periodes/**")).hasRole("ADMIN")
+                        // Tableau de bord et demandes d'adhésion : ADMIN
+                        .requestMatchers(adresse("/admin/**"), adresse("/demandes-adhesion"),
+                                adresse("/demandes-adhesion/**")).hasRole("ADMIN")
+                        // Mon profil : tout utilisateur connecté (les administrateurs aussi)
+                        .requestMatchers(adresse("/moi/profil"), adresse("/moi/publications-enregistrees"))
+                                .authenticated()
                         .requestMatchers(adresse("/moi/**")).hasRole("PARTICIPANT")
                         // Messagerie, annuaire, positions et notifications : tout utilisateur connecté
                         .requestMatchers(adresse("/membres"), adresse("/membres/**"), adresse("/messagerie/**"),

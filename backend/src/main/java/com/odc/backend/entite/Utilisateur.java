@@ -74,6 +74,36 @@ public class Utilisateur {
     @Column(name = "confirmation_lecture", nullable = false)
     private boolean confirmationLecture = true;
 
+    /** Profil (V8), facultatif : présentation libre, 500 caractères au plus. */
+    @Column(name = "bio", length = 500)
+    private String bio;
+
+    @Column(name = "ville", length = 100)
+    private String ville;
+
+    @Column(name = "pays", length = 100)
+    private String pays;
+
+    /**
+     * Téléphone (V8), unique quand il est renseigné. Jamais renvoyé à un autre
+     * participant ni écrit dans les journaux : seul l'administrateur le voit en clair.
+     */
+    @Column(name = "telephone", length = 16)
+    private String telephone;
+
+    /** Date d'acceptation de la charte de la communauté (inscription par lien, V14). */
+    @Column(name = "date_acceptation_charte")
+    private LocalDateTime dateAcceptationCharte;
+
+    /** Lien d'invitation qui a servi à créer le compte (V14) ; vide pour une invitation par e-mail. */
+    @Column(name = "lien_invitation_id")
+    private Long lienInvitationId;
+
+    /** Niveau de précision de la position partagée (V20), VILLE par défaut ; gardé partage désactivé. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "niveau_position", nullable = false, length = 10)
+    private NiveauPosition niveauPosition = NiveauPosition.VILLE;
+
     protected Utilisateur() {
         // constructeur exigé par JPA
     }
@@ -187,5 +217,61 @@ public class Utilisateur {
 
     public void setConfirmationLecture(boolean confirmationLecture) {
         this.confirmationLecture = confirmationLecture;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public void setBio(String bio) {
+        this.bio = bio;
+    }
+
+    public String getVille() {
+        return ville;
+    }
+
+    public void setVille(String ville) {
+        this.ville = ville;
+    }
+
+    public String getPays() {
+        return pays;
+    }
+
+    public void setPays(String pays) {
+        this.pays = pays;
+    }
+
+    public String getTelephone() {
+        return telephone;
+    }
+
+    public void setTelephone(String telephone) {
+        this.telephone = telephone;
+    }
+
+    public LocalDateTime getDateAcceptationCharte() {
+        return dateAcceptationCharte;
+    }
+
+    public void setDateAcceptationCharte(LocalDateTime dateAcceptationCharte) {
+        this.dateAcceptationCharte = dateAcceptationCharte;
+    }
+
+    public Long getLienInvitationId() {
+        return lienInvitationId;
+    }
+
+    public void setLienInvitationId(Long lienInvitationId) {
+        this.lienInvitationId = lienInvitationId;
+    }
+
+    public NiveauPosition getNiveauPosition() {
+        return niveauPosition;
+    }
+
+    public void setNiveauPosition(NiveauPosition niveauPosition) {
+        this.niveauPosition = niveauPosition;
     }
 }

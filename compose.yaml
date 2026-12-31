@@ -20,6 +20,9 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: 5432
+      # Développement seulement : la version provisoire des e-mails écrit le lien complet
+      # (activation, mot de passe) dans les journaux. Jamais en production.
+      EMAIL_AFFICHER_LIENS: "true"
     ports:
       - "8080:8080"
     depends_on:

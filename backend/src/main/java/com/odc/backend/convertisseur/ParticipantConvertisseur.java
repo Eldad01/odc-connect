@@ -15,6 +15,7 @@ public final class ParticipantConvertisseur {
                 participant.getNom(),
                 participant.getPrenom(),
                 participant.getEmail(),
-                participant.getStatut());
+                participant.getStatut(),
+                participant.getTelephone());
     }
 }

@@ -14,7 +14,12 @@ public final class SignalementConvertisseur {
     private SignalementConvertisseur() {
     }
 
+    /** Signalement non prioritaire (ou dont la priorité n'a pas été calculée). */
     public static SignalementReponse versReponse(Signalement signalement) {
+        return versReponse(signalement, false);
+    }
+
+    public static SignalementReponse versReponse(Signalement signalement, boolean prioritaire) {
         Message message = signalement.getMessage();
         String extrait = message == null ? null : extrait(MessageConvertisseur.texte(message));
         return new SignalementReponse(signalement.getId(), PersonneConvertisseur.versReponse(signalement.getAuteur()),
@@ -24,10 +29,11 @@ public final class SignalementConvertisseur {
                 message == null ? null : PersonneConvertisseur.versReponse(message.getExpediteur()),
                 PersonneConvertisseur.versReponse(signalement.getMembre()), signalement.getMotif(),
                 signalement.getStatut(), signalement.getDateSignalement(),
-                PersonneConvertisseur.versReponse(signalement.getTraitePar()), signalement.getDateTraitement());
+                PersonneConvertisseur.versReponse(signalement.getTraitePar()), signalement.getDateTraitement(),
+                signalement.getCategorie(), signalement.getCategorie().getLibelle(), prioritaire);
     }
 
-    private static String extrait(String texte) {
+    public static String extrait(String texte) {
         return texte.length() <= LONGUEUR_EXTRAIT ? texte : texte.substring(0, LONGUEUR_EXTRAIT - 1) + "…";
     }
 }

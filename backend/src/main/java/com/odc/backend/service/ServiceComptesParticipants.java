@@ -15,6 +15,8 @@ import com.odc.backend.entite.Utilisateur;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Gestion des comptes participants par l'administrateur (US 01) :
@@ -30,11 +32,14 @@ public class ServiceComptesParticipants {
     private final ServiceJeton serviceJeton;
     private final ServiceEmail serviceEmail;
     private final LiensFrontend liensFrontend;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceComptesParticipants(UtilisateurDepot utilisateurDepot,
             ServiceJeton serviceJeton,
             ServiceEmail serviceEmail,
-            LiensFrontend liensFrontend) {
+            LiensFrontend liensFrontend,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.utilisateurDepot = utilisateurDepot;
         this.serviceJeton = serviceJeton;
         this.serviceEmail = serviceEmail;
@@ -58,6 +63,8 @@ public class ServiceComptesParticipants {
         }
 
         journal.info("Statut du participant id {} changé en {}", id, nouveauStatut);
+        serviceJournal.tracer(nouveauStatut == StatutCompte.ACTIF ? ActionAdmin.COMPTE_REACTIVE : ActionAdmin.COMPTE_SUSPENDU,
+                TypeCibleJournal.UTILISATEUR, id);
         return ParticipantConvertisseur.versReponse(participant);
     }
 
@@ -72,6 +79,7 @@ public class ServiceComptesParticipants {
                 liensFrontend.reinitialisation(jeton));
 
         journal.info("Réinitialisation du mot de passe demandée pour le participant id {}", id);
+        serviceJournal.tracer(ActionAdmin.MOT_DE_PASSE_REINITIALISE, TypeCibleJournal.UTILISATEUR, id);
     }
 
     /**
@@ -93,6 +101,7 @@ public class ServiceComptesParticipants {
         serviceEmail.envoyerInvitation(participant, liensFrontend.activation(jeton));
 
         journal.info("Invitation renvoyée au participant id {}", id);
+        serviceJournal.tracer(ActionAdmin.INVITATION_RENVOYEE, TypeCibleJournal.UTILISATEUR, id);
     }
 
     /** Retrouve un participant ; un administrateur ou un identifiant inconnu donne 404. */

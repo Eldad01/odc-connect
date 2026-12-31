@@ -65,7 +65,7 @@ class ServiceVerificationPeriodesTest {
 
     @BeforeEach
     void creerService() {
-        service = new ServiceVerificationPeriodes(serviceUtilisateurConnecte, periodeParcoursDepot, serviceEmail);
+        service = new ServiceVerificationPeriodes(serviceUtilisateurConnecte, periodeParcoursDepot, serviceEmail, org.mockito.Mockito.mock(ServiceJournalAdmin.class));
         admin = avecId(new Utilisateur("Traoré", "ODC", "admin@odc.bf", Role.ADMIN, StatutCompte.ACTIF), 99L);
     }
 

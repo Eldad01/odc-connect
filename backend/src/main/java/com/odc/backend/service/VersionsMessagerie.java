@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -56,6 +57,8 @@ public class VersionsMessagerie {
 
     private final ConversationDepot conversationDepot;
     private final UtilisateurDepot utilisateurDepot;
+    /** app.messagerie.groupes-actives : faux = les groupes ne font pas partie du profil (lot 13). */
+    private final boolean groupesActives;
 
     private final String epoque = Long.toString(System.currentTimeMillis(), 36)
             + Integer.toString(ThreadLocalRandom.current().nextInt(36 * 36), 36);
@@ -68,8 +71,10 @@ public class VersionsMessagerie {
     private final Cache<Long, ProfilMessagerie> profils = Caffeine.newBuilder()
             .maximumSize(100_000).expireAfterWrite(DUREE_PROFIL).build();
 
-    public VersionsMessagerie(ConversationDepot conversationDepot, UtilisateurDepot utilisateurDepot) {
+    public VersionsMessagerie(ConversationDepot conversationDepot, UtilisateurDepot utilisateurDepot,
+            @Value("${app.messagerie.groupes-actives:false}") boolean groupesActives) {
         this.conversationDepot = conversationDepot;
+        this.groupesActives = groupesActives;
         this.utilisateurDepot = utilisateurDepot;
     }
 
@@ -82,7 +87,7 @@ public class VersionsMessagerie {
     public ProfilMessagerie profil(Long utilisateurId) {
         return profils.get(utilisateurId, id -> new ProfilMessagerie(
                 utilisateurDepot.statutDe(id).map(statut -> statut == StatutCompte.ACTIF).orElse(false),
-                Set.copyOf(conversationDepot.tousIdsAccessibles(id))));
+                Set.copyOf(conversationDepot.tousIdsAccessibles(id, groupesActives))));
     }
 
     /** ETag de l'état de la messagerie (badges) de cet utilisateur. */
@@ -106,6 +111,12 @@ public class VersionsMessagerie {
     public void conversationsModifiees(Collection<Long> conversationIds) {
         Set<Long> ids = Set.copyOf(conversationIds);
         apresValidation(() -> ids.forEach(this::conversationModifieeMaintenant));
+    }
+
+    /** Les notifications de ces utilisateurs ont changé (insertion groupée en SQL). */
+    public void utilisateursModifies(Collection<Long> utilisateurIds) {
+        Set<Long> ids = Set.copyOf(utilisateurIds);
+        apresValidation(() -> ids.forEach(this::utilisateurModifieMaintenant));
     }
 
     /** Ses notifications ont changé (par exemple toutes marquées lues). */

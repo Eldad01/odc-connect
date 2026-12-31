@@ -14,6 +14,7 @@ import com.odc.backend.convertisseur.MessageConvertisseur;
 import com.odc.backend.depot.LectureConversationDepot;
 import com.odc.backend.depot.MessageDepot;
 import com.odc.backend.depot.NotificationDepot;
+import com.odc.backend.depot.ParametresNotificationDepot;
 import com.odc.backend.depot.UtilisateurDepot;
 import com.odc.backend.dto.LectureReponse;
 import com.odc.backend.dto.MessageConversationReponse;
@@ -22,6 +23,7 @@ import com.odc.backend.dto.StatutLecture;
 import com.odc.backend.entite.Conversation;
 import com.odc.backend.entite.Message;
 import com.odc.backend.entite.Notification;
+import com.odc.backend.entite.ParametresNotification;
 import com.odc.backend.entite.StatutCompte;
 import com.odc.backend.entite.TypeNotification;
 import com.odc.backend.entite.Utilisateur;
@@ -29,6 +31,8 @@ import com.odc.backend.exception.AccesRefuseException;
 import com.odc.backend.exception.ConflitException;
 import com.odc.backend.exception.RequeteInvalideException;
 import com.odc.backend.exception.RessourceIntrouvableException;
+import com.odc.backend.entite.ActionAdmin;
+import com.odc.backend.entite.TypeCibleJournal;
 
 /**
  * Messages d'une conversation : lecture (par pages de 30, historique, nouveaux
@@ -49,11 +53,16 @@ public class ServiceMessages {
     private final NotificationDepot notificationDepot;
     private final UtilisateurDepot utilisateurDepot;
     private final VersionsMessagerie versions;
+    private final ParametresNotificationDepot parametresDepot;
     private final Clock horloge;
+    private final ServiceJournalAdmin serviceJournal;
 
     public ServiceMessages(ServiceConversations serviceConversations, ServiceRelationsMembres serviceRelations,
             MessageDepot messageDepot, LectureConversationDepot lectureDepot, NotificationDepot notificationDepot,
-            UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge) {
+            UtilisateurDepot utilisateurDepot, VersionsMessagerie versions, Clock horloge,
+            ParametresNotificationDepot parametresDepot,
+            ServiceJournalAdmin serviceJournal) {
+        this.serviceJournal = serviceJournal;
         this.serviceConversations = serviceConversations;
         this.serviceRelations = serviceRelations;
         this.messageDepot = messageDepot;
@@ -62,6 +71,7 @@ public class ServiceMessages {
         this.utilisateurDepot = utilisateurDepot;
         this.versions = versions;
         this.horloge = horloge;
+        this.parametresDepot = parametresDepot;
     }
 
     /**
@@ -139,9 +149,28 @@ public class ServiceMessages {
         return new LectureReponse(conversationId, lectureDepot.dernierLu(conversationId, moi.getId()));
     }
 
-    /** Messages épinglés d'une conversation (membres seulement). */
+    /**
+     * « Tout marquer comme lu » (lot 14) : toutes ses conversations (privées, et
+     * groupes s'ils sont activés) sont lues jusqu'au dernier message, et ses notifications de
+     * messagerie sont marquées lues. Renvoie le nombre de conversations concernées.
+     */
+    @Transactional
+    public long toutLire(Utilisateur moi) {
+        int conversations = lectureDepot.toutLire(moi.getId(), serviceConversations.groupesActives(),
+                LocalDateTime.now(horloge));
+        notificationDepot.marquerConversationsLues(moi.getId());
+        // Ses non-lus et les confirmations de lecture des autres changent dans ses conversations.
+        versions.conversationsModifiees(versions.profil(moi.getId()).conversations());
+        versions.utilisateurModifie(moi.getId());
+        return conversations;
+    }
+
+    /** Messages épinglés d'une conversation (membres seulement) ; 404 si les groupes sont désactivés. */
     @Transactional(readOnly = true)
     public List<MessageConversationReponse> epingles(Utilisateur moi, Long conversationId) {
+        if (!serviceConversations.groupesActives()) {
+            throw new RessourceIntrouvableException("Conversation introuvable.");
+        }
         Conversation conversation = serviceConversations.accessible(moi, conversationId);
         return messageDepot.findByConversationIdAndEpingleTrueAndSupprimeLeIsNullOrderByIdAsc(conversationId)
                 .stream().map(convertisseur(moi, conversation)).toList();
@@ -150,6 +179,10 @@ public class ServiceMessages {
     /** ADMIN : épingle ou détache un message de groupe ; 400 pour un message privé, 409 s'il est supprimé. */
     @Transactional
     public MessageConversationReponse epingler(Utilisateur admin, Long messageId, boolean epingle) {
+        if (!serviceConversations.groupesActives()) {
+            // Épingler ne concerne que les groupes : sans groupes, la route n'existe pas (lot 13).
+            throw new RessourceIntrouvableException("Message introuvable.");
+        }
         Message message = messageAccessible(admin, messageId);
         Conversation conversation = serviceConversations.accessible(admin, message.getConversation().getId());
         if (conversation.estPrivee()) {
@@ -168,6 +201,7 @@ public class ServiceMessages {
         Message message = messageAccessible(admin, messageId);
         message.supprimer(utilisateurDepot.getReferenceById(admin.getId()), LocalDateTime.now(horloge));
         message.setEpingle(false);
+        serviceJournal.tracer(ActionAdmin.MESSAGE_SUPPRIME, TypeCibleJournal.MESSAGE, messageId);
     }
 
     @Transactional(readOnly = true)
@@ -198,9 +232,18 @@ public class ServiceMessages {
         return message;
     }
 
-    /** Une seule notification NOUVEAU_MESSAGE non lue par conversation et par destinataire. */
+    /**
+     * Une seule notification NOUVEAU_MESSAGE non lue par conversation et par
+     * destinataire ; aucune s'il a coupé la préférence « messages privés » (le
+     * nombre de messages non lus de la messagerie, lui, ne change pas).
+     */
     private void notifierNouveauMessage(Utilisateur destinataire, Utilisateur expediteur, Conversation conversation,
             LocalDateTime maintenant) {
+        boolean messagesPrives = parametresDepot.findById(destinataire.getId())
+                .map(ParametresNotification::isMessagesPrives).orElse(true);
+        if (!messagesPrives) {
+            return;
+        }
         Notification notification = notificationDepot.findFirstByParticipantIdAndConversationIdAndTypeAndLueFalse(
                 destinataire.getId(), conversation.getId(), TypeNotification.NOUVEAU_MESSAGE).orElse(null);
         if (notification == null) {

@@ -1,5 +1,6 @@
 package com.odc.backend.convertisseur;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 import com.odc.backend.dto.OffreReponse;
@@ -21,7 +22,15 @@ public final class OffreConvertisseur {
                 offre.getOrganisation(),
                 offre.getDateLimite(),
                 offre.getDatePublication(),
-                StatutAffiche.de(offre));
+                StatutAffiche.de(offre),
+                offre.getLieu(),
+                offre.getDuree(),
+                offre.getContrat(),
+                List.copyOf(offre.getMissions()),
+                offre.getLienSite(),
+                offre.getEmailContact(),
+                offre.aUnPdf(),
+                offre.getDateCloture());
     }
 
     public static OffreReponse versReponse(Offre offre) {
@@ -32,12 +41,20 @@ public final class OffreConvertisseur {
                 offre.getTypeContrat(),
                 offre.getDescription(),
                 offre.getCompetencesRequises(),
-                offre.getContactCandidature(),
+                offre.contactAffiche(),
                 offre.getDatePublication(),
                 offre.getDateLimite(),
                 StatutAffiche.de(offre),
                 offre.getFormations().stream()
                         .map(formation -> formation.getId())
-                        .collect(Collectors.toUnmodifiableSet()));
+                        .collect(Collectors.toUnmodifiableSet()),
+                offre.getLieu(),
+                offre.getDuree(),
+                offre.getContrat(),
+                List.copyOf(offre.getMissions()),
+                offre.getLienSite(),
+                offre.getEmailContact(),
+                offre.aUnPdf(),
+                offre.getDateCloture());
     }
 }

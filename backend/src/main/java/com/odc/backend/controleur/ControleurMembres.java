@@ -14,7 +14,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.odc.backend.dto.MembreDetailReponse;
 import com.odc.backend.dto.MembreReponse;
+import com.odc.backend.dto.CompteursMembresReponse;
+import com.odc.backend.entite.CategorieMembre;
 import com.odc.backend.entite.Role;
+import com.odc.backend.entite.TriMembres;
 import com.odc.backend.service.ServiceAnnuaire;
 import com.odc.backend.service.ServiceUtilisateurConnecte;
 
@@ -39,9 +42,19 @@ public class ControleurMembres {
             @RequestParam(defaultValue = "false") boolean enLigne,
             @RequestParam(required = false) Role role,
             @RequestParam(required = false) String nom,
+            @RequestParam(required = false) CategorieMembre categorie,
+            @RequestParam(required = false) TriMembres tri,
             @PageableDefault(size = 20) Pageable pageable) {
         utilisateurConnecte.actif(principal);
-        return serviceAnnuaire.lister(formation, enLigne, role, nom, pageable);
+        return serviceAnnuaire.lister(formation, enLigne, role, nom, categorie, tri, pageable);
+    }
+
+    /** Compteurs « Tous », « Membres », « Modérateurs », « Administrateurs » et « En ligne » ; formation=… pour filtrer. */
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/compteurs")
+    public CompteursMembresReponse compteurs(Principal principal, @RequestParam(required = false) Long formation) {
+        utilisateurConnecte.actif(principal);
+        return serviceAnnuaire.compteurs(formation);
     }
 
     /** Profil public d'un membre et sa relation avec l'utilisateur connecté. */
